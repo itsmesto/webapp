@@ -1,0 +1,29 @@
+# XcodeGen spec: the Xcode project is generated from this file in the cloud build
+# (or on a Mac with `brew install xcodegen && xcodegen`), so no .xcodeproj is committed.
+name: Invoicey
+options:
+  bundleIdPrefix: lk.itsmesto
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "3.1.31"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+targets:
+  Invoicey:
+    type: application
+    platform: iOS
+    sources:
+      - path: Invoicey
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: lk.itsmesto.invoicey
+        PRODUCT_NAME: Invoicey
+        INFOPLIST_FILE: Invoicey/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO
+        GENERATE_INFOPLIST_FILE: NO
