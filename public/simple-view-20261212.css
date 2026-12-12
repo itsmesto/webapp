@@ -1,0 +1,34 @@
+/* Simple view switch and layout */
+.sv-toggle{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:7px 14px;border-radius:999px;border:1.5px solid #0f766e;background:#fff;color:#0f766e;font:600 14px/1 inherit;cursor:pointer;white-space:nowrap}
+.sv-toggle:hover{background:#e7f5f2}
+.sv-toggle[aria-pressed="true"]{background:#0f766e;color:#fff}
+.sv-toggle:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+/* Only the everyday pages */
+body.simple-view .nav-item[data-view]:not([data-view="dashboard"]):not([data-view="quotations"]):not([data-view="invoices"]):not([data-view="payments"]):not([data-view="customers"]):not([data-view="inventory"]):not([data-view="reports"]):not([data-view="settings"]):not([data-view="backup"]){display:none!important}
+/* Bigger icons and text */
+body.simple-view .nav-item{font-size:17px;padding-top:12px;padding-bottom:12px}
+body.simple-view .nav-item .nav-icon{transform:scale(1.45);margin-right:6px}
+body.simple-view #pageContent{font-size:16.5px}
+body.simple-view #pageContent button,body.simple-view #pageContent .button{min-height:46px;font-size:16px}
+body.simple-view .topbar .global-search-wrap{display:none}
+/* Home panel */
+.sv-home{margin:0 0 22px;padding:20px;border-radius:16px;background:#fff;border:1px solid #d8e3e0;box-shadow:0 6px 20px rgba(15,118,110,.07)}
+.sv-home h2{margin:0 0 12px;font-size:22px}
+.sv-home h2+.sv-sub{margin-top:-6px}
+.sv-sub{color:#4b5d5a;margin:0 0 14px}
+.sv-actions{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:24px}
+.sv-actions a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:118px;padding:14px;border-radius:14px;background:#f1f8f6;border:1.5px solid #cfe6e0;color:#0b3d38;text-decoration:none;font-weight:700;font-size:17px;text-align:center}
+.sv-actions a:hover,.sv-actions a:focus-visible{background:#dff1ec;border-color:#0f766e;outline:none}
+.sv-emoji{font-size:40px;line-height:1}
+.sv-flow{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.sv-flow li{flex:1 1 130px;display:flex;align-items:center;gap:8px}
+.sv-flow li:not(:last-child)::after{content:"➜";font-size:22px;color:#0f766e;flex:none}
+.sv-flow a{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 8px;border-radius:12px;background:#fffaf0;border:1.5px solid #f2dfb5;text-decoration:none;color:#3d2c05;text-align:center}
+.sv-flow a b{font-size:16px}.sv-flow a small{font-size:12.5px;color:#6b5a2f}
+.sv-flow .sv-emoji{font-size:30px}
+@media(max-width:700px){.sv-toggle span:last-child{display:none}.sv-toggle{padding:7px 11px}.sv-flow{flex-direction:column}.sv-flow li:not(:last-child)::after{content:"⬇";margin:0 auto}.sv-flow li{flex-direction:column}.sv-actions{grid-template-columns:repeat(2,1fr)}}
+html[data-theme="dark"] .sv-home,body.dark .sv-home{background:#16201f;border-color:#2b3a38}
+html[data-theme="dark"] .sv-actions a,body.dark .sv-actions a{background:#1c2b29;color:#e3f2ef;border-color:#2f4a45}
+html[data-theme="dark"] .sv-flow a,body.dark .sv-flow a{background:#2a2414;color:#f5e8c8;border-color:#4a3d1c}
+html[data-theme="dark"] .sv-toggle,body.dark .sv-toggle{background:transparent;color:#7fd6c6;border-color:#7fd6c6}
+@media(max-width:700px){.topbar:has(#simpleViewToggle) .breadcrumbs{display:none}}

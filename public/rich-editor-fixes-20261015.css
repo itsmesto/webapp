@@ -1,0 +1,11 @@
+/* Keep the editor readable and touch-friendly in both themes. */
+.rich-toolbar{background:var(--surface,#fff);color:var(--ink,#17242b);border-color:var(--line,#e9edef);}
+.rich-tool{color:var(--ink,#17242b);background:transparent;font-weight:650;}
+.rich-tool:hover,.rich-tool:focus-visible{color:var(--accent-dark,#126c55);background:var(--accent-soft,#e7f4ef);border-color:var(--accent,#188568);}
+.rich-font-size{background:var(--surface,#fff);color:var(--ink,#17242b);border-color:var(--line,#e9edef);}
+.rich-color-control{display:inline-flex;align-items:center;gap:.25rem;min-height:2.25rem;padding:.2rem .35rem;border:1px solid var(--line,#e9edef);border-radius:.45rem;color:var(--ink,#17242b);background:var(--surface,#fff);font-weight:700;cursor:pointer;}
+.rich-color-control span{font-family:Georgia,serif;font-size:1.05rem;}
+.rich-highlight-control span{background:#fff19a;color:#17242b;padding:0 .12rem;}
+.rich-color-input{width:1.65rem;height:1.65rem;padding:0;border:0;background:transparent;cursor:pointer;}
+.rich-editor-surface [style*="background-color"]{padding:0 .08em;}
+@media(max-width:700px){.rich-toolbar{align-items:stretch;padding:.45rem;}.rich-tool,.rich-font-size,.rich-color-control{min-height:2.55rem;}.rich-font-size{flex:1 1 8.5rem;}.rich-color-control{flex:0 0 auto;}.rich-editor-surface{font-size:16px;}}

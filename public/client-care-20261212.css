@@ -1,0 +1,55 @@
+/* Client care: payment reminder, hold screen, help chat and the Senior / Basic interface */
+.cc-overlay{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:16px;background:rgba(15,40,34,.62);backdrop-filter:blur(3px);overflow:auto}
+.cc-overlay.cc-frozen{background:rgba(15,23,32,.9)}
+.cc-card{width:min(560px,100%);background:var(--surface,#fff);color:var(--ink,#12302a);border-radius:26px;padding:30px 26px;display:grid;gap:14px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.35);margin:auto}
+.cc-icon{font-size:54px;line-height:1}
+.cc-card h2{margin:0;font-size:28px;line-height:1.2}
+.cc-lead{margin:0;font-size:18px;line-height:1.55}
+.cc-number{background:#e6f4f1;color:#0b5e57;border-radius:16px;padding:12px;display:grid;gap:2px}.cc-number span{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}.cc-number strong{font-size:30px;font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em}
+.cc-amount{font-size:34px;font-weight:800;color:#b45309}
+.cc-bank{text-align:left;border:1px solid var(--line,#d9e4de);border-radius:16px;padding:14px 16px;display:grid;gap:8px}
+.cc-bank>div{display:flex;justify-content:space-between;gap:12px;font-size:16px}.cc-bank span{color:var(--muted,#64756d)}.cc-bank b{text-align:right;word-break:break-word}
+.cc-extra{margin:0;font-size:15px;color:var(--muted,#55645d);line-height:1.55}
+.cc-btn{display:block;width:100%;border:0;border-radius:16px;padding:16px 18px;font:inherit;font-size:18px;font-weight:800;cursor:pointer;text-decoration:none;text-align:center}
+.cc-primary{background:#0f766e;color:#fff}.cc-whatsapp{background:#16a34a;color:#fff}.cc-ghost{background:#eef1ef;color:#33453e}
+.cc-btn:focus-visible,.cc-link:focus-visible,.cc-help-button:focus-visible{outline:4px solid #f59e0b;outline-offset:3px}
+.cc-link{background:none;border:0;color:#0f766e;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:8px}
+.cc-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.cc-status{margin:0;min-height:1.4em;color:#b45309;font-weight:700}
+.cc-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#12302a;color:#fff;padding:14px 20px;border-radius:14px;z-index:2147483100;font-weight:700;max-width:90vw;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+body.cc-locked{overflow:hidden}
+/* Help button and chat */
+.cc-help-button{position:fixed;right:16px;bottom:16px;z-index:900;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:13px 18px;background:#0f766e;color:#fff;font:inherit;font-weight:800;font-size:16px;box-shadow:0 10px 26px rgba(15,118,110,.4);cursor:pointer}
+.cc-help-button i{background:#dc2626;color:#fff;border-radius:999px;min-width:22px;height:22px;display:grid;place-items:center;font-style:normal;font-size:12px;padding:0 5px}
+.cc-help{position:fixed;inset:0;z-index:2147483200;background:rgba(15,40,34,.5);display:grid;place-items:center;padding:12px}
+.cc-help-card{width:min(560px,100%);max-height:92vh;overflow:auto;background:var(--surface,#fff);color:var(--ink,#12302a);border-radius:22px;padding:18px;display:grid;gap:12px;box-shadow:0 24px 70px rgba(0,0,0,.35)}
+.cc-help-card header{display:flex;justify-content:space-between;align-items:center}.cc-help-card h2{margin:0;font-size:22px}
+.cc-x{border:0;background:#eef1ef;border-radius:12px;width:42px;height:42px;font-size:18px;cursor:pointer}
+.cc-help-tabs{display:flex;gap:6px;border-bottom:1px solid var(--line,#d9e4de)}.cc-help-tabs button{border:0;background:none;padding:11px 12px;font:inherit;font-weight:700;color:var(--muted,#64756d);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}.cc-help-tabs button.active{color:#0f766e;border-bottom-color:#0f766e}.cc-help-tabs b{background:#dc2626;color:#fff;border-radius:999px;padding:1px 7px;font-size:12px}
+.cc-form{display:grid;gap:12px}.cc-form label{display:grid;gap:6px;font-weight:700;font-size:15px}
+.cc-form input:not([type=file]),.cc-form textarea{font:inherit;font-size:16px;padding:12px;border:1px solid var(--line,#c9d6d0);border-radius:12px;background:var(--surface,#fff);color:inherit}
+.cc-muted{color:var(--muted,#64756d);margin:0;line-height:1.55;font-size:15px}.cc-error{color:#b42318;font-weight:700;margin:0;min-height:1em}
+.cc-shot{display:grid;gap:8px}.cc-file input{font-weight:400}#ccShotPreview img{max-width:100%;max-height:180px;border-radius:12px;border:1px solid var(--line,#d9e4de);display:block;margin-bottom:6px}
+.cc-tickets{display:grid;gap:8px}.cc-ticket{text-align:left;border:1px solid var(--line,#d9e4de);border-radius:14px;padding:13px;background:var(--surface,#fff);font:inherit;color:inherit;display:grid;gap:3px;cursor:pointer}.cc-ticket.unread{border-left:6px solid #dc2626}.cc-ticket small{color:var(--muted,#64756d)}
+.cc-msgs{display:grid;gap:8px;max-height:40vh;overflow:auto;margin:6px 0}.cc-msg{background:#f1f5f3;border-radius:14px;padding:10px 13px;max-width:92%}.cc-msg.admin{background:#e6f4f1;justify-self:end}.cc-msg small{color:var(--muted,#64756d);margin-left:6px}.cc-msg p{margin:4px 0 0;white-space:pre-wrap}
+/* Senior and basic interface */
+body.iface-senior .nav-item{font-size:19px;padding-top:14px;padding-bottom:14px}
+body.iface-senior .nav-item .nav-icon{transform:scale(1.25)}
+body.iface-senior #pageContent{font-size:19px;line-height:1.55}
+body.iface-senior #pageContent h1,body.iface-senior #pageContent .page-title{font-size:34px}
+body.iface-senior #pageContent button,body.iface-senior #pageContent .button,body.iface-senior #modalRoot button,body.iface-senior #modalRoot .button{min-height:52px;font-size:18px;padding:12px 20px}
+body.iface-senior input,body.iface-senior select,body.iface-senior textarea{font-size:19px!important;min-height:54px;padding:12px 14px!important}
+body.iface-senior label{font-size:18px}
+body.iface-senior #pageContent td,body.iface-senior #pageContent th{font-size:18px;padding:14px 12px}
+body.iface-senior .topbar .global-search-wrap,body.iface-senior .topbar-divider,body.iface-senior .breadcrumbs .crumb-slash{display:none}
+body.iface-senior #pageContent *:focus-visible,body.iface-senior .nav-item:focus-visible{outline:4px solid #f59e0b;outline-offset:3px}
+body.iface-senior .cc-help-button{font-size:20px;padding:16px 22px}
+.cc-senior-home{margin-bottom:22px;display:grid;gap:14px}.cc-senior-home h2{margin:0;font-size:30px}
+.cc-big-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.cc-big-actions button{display:grid;gap:8px;place-items:center;border:3px solid #0f766e!important;background:#e6f4f1;color:#0b4f49;border-radius:26px;padding:28px 16px!important;font-size:46px!important;min-height:170px!important;cursor:pointer}
+.cc-big-actions button span{font-size:24px;font-weight:800}
+body.iface-senior .cc-senior-home~.workspace-quick-actions,body.iface-senior .cc-senior-home~.kpi-grid,body.iface-senior .cc-senior-home~.content-grid,body.iface-senior .cc-senior-home~.lower-grid,body.iface-senior .cc-senior-home~.panel,body.iface-senior .cc-senior-home~.page-heading{display:none}
+@media(max-width:560px){.cc-card{padding:22px 16px}.cc-card h2{font-size:24px}.cc-help-button b{display:none}.cc-help-button{padding:14px}.cc-help-button i{position:absolute;top:-4px;right:-4px}}
+
+/* Floating help and notices are screen-only: they must never print onto a customer document. */
+@media print{.cc-help-button,.cc-help,.cc-toast{display:none!important}}

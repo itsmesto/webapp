@@ -35,4 +35,3 @@
 .document-color-control output{font:700 10px/1 var(--display);letter-spacing:.4px;color:#536166}
 
 .company-color-summary{display:flex;align-items:center;gap:5px}.company-color-summary i{display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid #d9e2df;flex:none}
-

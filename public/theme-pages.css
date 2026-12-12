@@ -1,0 +1,33 @@
+.page-theme-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:6px 11px;border:1px solid #cbded3;border-radius:9px;background:#fff;color:#153f30;font:700 13px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;cursor:pointer}
+.page-theme-toggle:focus-visible{outline:3px solid #81d6ac;outline-offset:2px}
+.page-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.guide-links{align-items:center}
+.android-page .page-actions{justify-content:space-between;margin-top:18px}
+.android-page .back-to-app{margin-top:0}
+.delete-page .page-actions{justify-content:space-between}
+:root[data-theme="dark"]{color-scheme:dark}
+:root[data-theme="dark"] .page-theme-toggle{background:#22332a;color:#e6f3e9;border-color:#456452}
+:root[data-page="guide"][data-theme="dark"]{--green:#86dab1;--ink:#e5f0e9;--muted:#b1c7ba;--mint:#203b2f;--line:#395448}
+:root[data-page="guide"][data-theme="dark"] body{background:#101a15}
+:root[data-page="guide"][data-theme="dark"] .cover,:root[data-page="guide"][data-theme="dark"] section{background:#192820;box-shadow:none}
+:root[data-page="guide"][data-theme="dark"] .si{background:#21382d;color:#d0e9d8}
+:root[data-page="guide"][data-theme="dark"] code{background:#263d31;color:#e5f0e9}
+:root[data-page="guide"][data-theme="dark"] .num{background:#286d4c}
+:root[data-page="guide"][data-theme="dark"] .guide-top a,:root[data-page="guide"][data-theme="dark"] .quick-links a{color:#91dfb7}
+:root[data-page="guide"][data-theme="dark"] .guide-brand{color:#e5f0e9!important}
+:root[data-page="android"][data-theme="dark"] body{background:#101a15;color:#e5f0e9}
+:root[data-page="android"][data-theme="dark"] main{background:#192820;border-color:#395448;box-shadow:none}
+:root[data-page="android"][data-theme="dark"] .brand{color:#e5f0e9}
+:root[data-page="android"][data-theme="dark"] p,:root[data-page="android"][data-theme="dark"] li{color:#b9cec0}
+:root[data-page="android"][data-theme="dark"] a:not(.button):not(.brand){color:#91dfb7}
+:root[data-page="android"][data-theme="dark"] .note{background:#203b2f;border-color:#86dab1}
+:root[data-page="android"][data-theme="dark"] .links{border-color:#395448}
+:root[data-page="android"][data-theme="dark"] .eyebrow{color:#91dfb7}
+:root[data-page="legal"][data-theme="dark"]{--ink:#e4f0eb;--muted:#b3c8ba;--accent:#86dab1;--paper:#192820;--bg:#101a15;--line:#395448;--pale:#21382d}
+:root[data-page="legal"][data-theme="dark"] body{background:#101a15}
+:root[data-page="legal"][data-theme="dark"] .toc{background:#192820}
+:root[data-page="legal"][data-theme="dark"] .policy,:root[data-page="legal"][data-theme="dark"] .hero{box-shadow:none}
+:root[data-page="delete"][data-theme="dark"]{--ink:#e4f0eb;--muted:#b3c8ba;--green:#e4f0eb;--accent:#86dab1;--line:#395448;--bg:#101a15}
+:root[data-page="delete"][data-theme="dark"] main{background:#192820;box-shadow:none}
+:root[data-page="delete"][data-theme="dark"] .notice{background:#21382d;border-color:#395448}
+:root[data-page="delete"][data-theme="dark"] .cta{color:#14221a}

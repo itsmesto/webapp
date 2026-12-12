@@ -15,4 +15,3 @@
 .service-catalog-toggle{display:flex;align-items:flex-start;gap:7px;margin-top:6px;color:var(--muted);font-size:10px;line-height:1.45;cursor:pointer}
 .service-catalog-toggle input{width:15px!important;height:15px!important;min-height:15px!important;flex:none;margin:1px 0 0}
 .line-service-title{min-width:0}
-

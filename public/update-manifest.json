@@ -1,0 +1,18 @@
+{
+  "application": "itsme invoicey",
+  "version": "3.1.24",
+  "build": "31520",
+  "releaseDate": "2026-10-30",
+  "minimumSupportedVersion": "3.1.0",
+  "mandatory": false,
+  "releaseNotes": [
+    "Repaired login sessions for existing six-column production registries and added safe schema migration.",
+    "Hardened administrator OTPs to eight digits, five-minute expiry, single use, five attempts, and a 60-second resend cooldown.",
+    "Added overall expense totals and automatic updates after expense changes.",
+    "Added invoice-based and project-based expense summaries with profit margins.",
+    "Multi-project expenses remain split equally and fully traceable.",
+    "Preserved invoice pricing, stock, account, and offline workflows."
+  ],
+  "apkUrl": "https://itsmesto.lk/itsme-invoicey-itsmesto-v3.1.24.apk",
+  "sha256": "318B1B60C222A28A9A17462D28A48245CE41EECC397DC072ED7FB317A4E1B4EF"
+}

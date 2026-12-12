@@ -4922,7 +4922,7 @@ class AccessControl {
  primaryMembership(userId){return this.scalar('SELECT c.id,c.name,c.enabled,c.user_limit AS userLimit,c.modules_json,m.active FROM memberships m JOIN companies c ON c.id=m.company_id WHERE m.user_id=? ORDER BY m.created_at,m.rowid LIMIT 1',userId)}
  userCompanies(userId){const c=this.primaryMembership(userId);return c?.active&&c.enabled?[{id:c.id,name:c.name,enabled:c.enabled,userLimit:c.userLimit,modules:JSON.parse(c.modules_json)}]:[]}
  companyConfig(id){const row=this.scalar('SELECT * FROM companies WHERE id=? AND enabled=1',id);if(!row)return null;return {id:row.id,name:row.name,profile:JSON.parse(row.profile_json),dataPath:row.data_path,backupDir:row.backup_dir,userLimit:row.user_limit,roleLimits:JSON.parse(row.role_limits_json),modules:JSON.parse(row.modules_json),enabled:!!row.enabled}}
- updateProfile(actor,companyId,profile){this.requireCompanyAdmin(actor,companyId);const row=this.scalar('SELECT profile_json FROM companies WHERE id=?',companyId);if(!row)throw new Error('Company not found.');this.run('UPDATE companies SET name=?,profile_json=?,updated_at=? WHERE id=?',profile.name,JSON.stringify(profile),this.now(),companyId);return {success:true}}
+ updateProfile(actor,companyId,profile){this.requireCompanyAdmin(actor,companyId);const row=this.scalar('SELECT profile_json FROM companies WHERE id=?',companyId);if(!row)throw Object.assign(new Error('Company not found.'),{status:404});this.run('UPDATE companies SET name=?,profile_json=?,updated_at=? WHERE id=?',profile.name,JSON.stringify(profile),this.now(),companyId);return {success:true}}
  authenticate(req){
   const token=this.parseCookie(req);if(!token||token.length<32)return null;const hash=createHash('sha256').update(token).digest('hex');
   const session=this.scalar('SELECT s.*,u.username,u.display_name,u.active,u.is_super FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?',hash);
@@ -4932,34 +4932,34 @@ class AccessControl {
   const assigned=this.primaryMembership(session.user_id);
   if(!isSuper&&(!assigned?.active||!assigned.enabled||assigned.id!==session.active_company_id)){this.run('DELETE FROM sessions WHERE token_hash=?',hash);return null;}
   if(isSuper&&session.active_company_id){this.run('UPDATE sessions SET active_company_id=NULL WHERE token_hash=?',hash);session.active_company_id=null;}
-  this.run('UPDATE sessions SET expires_at=?,last_seen=? WHERE token_hash=?',new Date(Date.now()+12*3600000).toISOString(),this.now(),hash);
+  this.run('UPDATE sessions SET expires_at=?,last_seen=? WHERE token_hash=?',new Date(Date.now()+(isSuper?2:12)*3600000).toISOString(),this.now(),hash);
   const membership=session.active_company_id?this.scalar('SELECT active,role FROM memberships WHERE company_id=? AND user_id=?',session.active_company_id,session.user_id):null;
   if(session.active_company_id&&!session.is_super&&(!membership?.active||!this.scalar('SELECT enabled FROM companies WHERE id=?',session.active_company_id)?.enabled))return null;
   return {userId:session.user_id,username:session.username,displayName:session.display_name,isSuper,role:isSuper?'super_admin':membership?.role,activeCompanyId:session.active_company_id,sessionHash:hash};
  }
- createSession(userId,companyId,req=null,platformVerified=false){const token=crypto_randomBytes(32).toString('base64url'),hash=createHash('sha256').update(token).digest('hex'),at=this.now(),agent=String(req?.headers?.['user-agent']||'').slice(0,300),ip=String(req?.socket?.remoteAddress||'').slice(0,120);this.run('INSERT INTO sessions(token_hash,user_id,active_company_id,expires_at,created_at,last_seen,user_agent,ip_address,admin_verified_at) VALUES(?,?,?,?,?,?,?,?,?)',hash,userId,companyId,new Date(Date.now()+12*3600000).toISOString(),at,at,agent,ip,platformVerified?at:'');return {token,hash}}
+ createSession(userId,companyId,req=null,platformVerified=false){const token=crypto_randomBytes(32).toString('base64url'),hash=createHash('sha256').update(token).digest('hex'),at=this.now(),agent=String(req?.headers?.['user-agent']||'').slice(0,300),ip=String(req?.socket?.remoteAddress||'').slice(0,120);this.run('INSERT INTO sessions(token_hash,user_id,active_company_id,expires_at,created_at,last_seen,user_agent,ip_address,admin_verified_at) VALUES(?,?,?,?,?,?,?,?,?)',hash,userId,companyId,new Date(Date.now()+(platformVerified?2:12)*3600000).toISOString(),at,at,agent,ip,platformVerified?at:'');return {token,hash}}
  actorUser(id){return this.scalar('SELECT id AS userId,username,display_name AS displayName,is_super AS isSuper FROM users WHERE id=?',id)}
  isPlatformUser(user){return String(user?.username||'').toLowerCase()===ADMIN_ACCESS_USERNAME}
  async handleApi(req,url,body){
   const p=url.pathname,m=req.method;
-  if(m==='POST'&&['/api/auth/setup','/api/auth/signup'].includes(p)&&String(body.password||'')!==String((p==='/api/auth/setup'?body.passwordConfirm:body.confirmPassword)||''))throw new Error('The password confirmations do not match.');
+  if(m==='POST'&&['/api/auth/setup','/api/auth/signup'].includes(p)&&String(body.password||'')!==String((p==='/api/auth/setup'?body.passwordConfirm:body.confirmPassword)||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
   if(m==='POST'&&p==='/api/auth/recover'&&String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
-  if(m==='POST'&&p==='/api/auth/change-password'&&String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw new Error('The password confirmations do not match.');
-  if(m==='POST'&&p==='/api/admin/users'&&body.password&&String(body.password)!==String(body.passwordConfirm||''))throw new Error('The password confirmations do not match.');
-  if(m==='PUT'&&/^\/api\/admin\/users\/[^/]+$/.test(p)&&body.resetPassword&&String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw new Error('The password confirmations do not match.');
-  if(m==='POST'&&p==='/api/admin/companies'&&body.admin?.password&&String(body.admin.password)!==String(body.admin.passwordConfirm||''))throw new Error('The password confirmations do not match.');
+  if(m==='POST'&&p==='/api/auth/change-password'&&String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
+  if(m==='POST'&&p==='/api/admin/users'&&body.password&&body.passwordConfirm!==undefined&&String(body.password)!==String(body.passwordConfirm))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
+  if(m==='PUT'&&/^\/api\/admin\/users\/[^/]+$/.test(p)&&body.resetPassword&&String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
+  if(m==='POST'&&p==='/api/admin/companies'&&body.admin?.password&&String(body.admin.password)!==String(body.admin.passwordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
   if(process.env.INVOICEY_HOSTED==='1'&&m==='POST'&&['/api/auth/setup','/api/auth/signup','/api/admin/companies'].includes(p)&&body.backupDir)throw Object.assign(new Error('Hosted company storage is assigned by the server.'),{status:400});
   if(m==='GET'&&p==='/api/auth/status')return {body:{...this.status(this.authenticate(req)),securityVersion:'20261022-private-accounts-1'}};
    if(m==='POST'&&p==='/api/auth/email-otp/request'){
     if(!this.emailOtpReady())throw Object.assign(new Error('Email verification is not configured on this server yet.'),{status:503,publicMessage:'Email verification is not configured on this server yet.'});
     const purpose=String(body.purpose||'');
     if(purpose==='registration'){
-     const email=normalizeEmail(body.email);if(!validEmail(email))throw new Error('Enter a valid email address.');
+     const email=normalizeEmail(body.email);if(!validEmail(email))throw Object.assign(new Error('Enter a valid email address.'),{status:400});
      if(this.scalar('SELECT id FROM users WHERE lower(email)=?',email))throw Object.assign(new Error('This email address is already connected to an account.'),{status:409});
      await this.sendEmailOtp(req,{subject:email,purpose,email});return {body:{success:true,message:'A verification code was sent to your email address.'}};
     }
     if(purpose==='password-reset'){
-     const email=normalizeEmail(body.email);if(!validEmail(email))throw new Error('Enter a valid email address.');if(!this.allowedRate(req,'password-reset:'+email,5))throw Object.assign(new Error('Too many code requests. Wait 15 minutes before trying again.'),{status:429});
+     const email=normalizeEmail(body.email);if(!validEmail(email))throw Object.assign(new Error('Enter a valid email address.'),{status:400});if(!this.allowedRate(req,'password-reset:'+email,5))throw Object.assign(new Error('Too many code requests. Wait 15 minutes before trying again.'),{status:429});
      const user=this.scalar('SELECT id,username,email,email_verified,active,is_super FROM users WHERE lower(email)=?',email)
       || (email===ADMIN_ACCESS_EMAIL?this.scalar('SELECT id,username,email,email_verified,active,is_super FROM users WHERE lower(username)=?',ADMIN_ACCESS_USERNAME):null);
      if(email===ADMIN_ACCESS_EMAIL&&!user){await this.sendEmailOtp(req,{subject:'platform-admin-bootstrap',purpose:'admin-setup',email:ADMIN_ACCESS_EMAIL});return {body:{success:true,message:'If the account has a verified email, a code has been sent.'}};}
@@ -4976,7 +4976,7 @@ class AccessControl {
     }
     if(purpose==='admin-user'||purpose==='company-admin'){
      const actor=this.authenticate(req);if(!actor)throw Object.assign(new Error('Sign in again before verifying an account email.'),{status:401});
-     const email=normalizeEmail(body.email);if(!validEmail(email))throw new Error('Enter a valid email address.');
+     const email=normalizeEmail(body.email);if(!validEmail(email))throw Object.assign(new Error('Enter a valid email address.'),{status:400});
      let subject;
      if(purpose==='admin-user'){const companyId=String(body.companyId||actor.activeCompanyId||'');this.requireCompanyAdmin(actor,companyId);subject=`admin-user:${actor.userId}:${companyId}:${email}`}
      else{this.requireSuper(actor);subject=`${actor.userId}:company-admin:${email}`}
@@ -4989,7 +4989,7 @@ class AccessControl {
      const actor=this.authenticate(req);if(!actor)throw Object.assign(new Error('Sign in again to update your recovery email.'),{status:401});
      if(!this.allowedRate(req,'email-change:'+actor.userId,5))throw Object.assign(new Error('Too many code requests. Wait 15 minutes before trying again.'),{status:429});
      const email=normalizeEmail(body.email),user=this.scalar('SELECT * FROM users WHERE id=?',actor.userId);
-     if(!validEmail(email))throw new Error('Enter a valid email address.');
+     if(!validEmail(email))throw Object.assign(new Error('Enter a valid email address.'),{status:400});
      const passwordMatches=timingSafeEqual(access_control_Buffer.from(access_control_scrypt(String(body.currentPassword||''),user.password_salt),'hex'),access_control_Buffer.from(user.password_hash,'hex'));
      if(!passwordMatches)throw Object.assign(new Error('Current password is incorrect.'),{status:400});
      if(this.scalar('SELECT id FROM users WHERE lower(email)=? AND id<>?',email,actor.userId))throw Object.assign(new Error('That email address is already connected to another account.'),{status:409});
@@ -5003,13 +5003,13 @@ class AccessControl {
      if(!passwordMatches)throw Object.assign(new Error('Current password is incorrect.'),{status:400});
      const subject=bankChangeSubject(actor,actor.activeCompanyId,body.bankDetails||{});await this.sendEmailOtp(req,{subject,purpose,email:user.email});return {body:{success:true,message:'A verification code was sent to your verified account email.'}};
     }
-    throw new Error('Choose a supported email verification action.');
+    throw Object.assign(new Error('Choose a supported email verification action.'),{status:400});
    }
   if(m==='POST'&&p==='/api/auth/email-otp/verify'){
    const purpose=String(body.purpose||''),email=normalizeEmail(body.email),code=String(body.otp||body.code||'');
    if(purpose!=='registration')throw Object.assign(new Error('This verification flow is not available.'),{status:400});
-   if(!validEmail(email))throw new Error('Enter a valid email address.');
-   this.verifyEmailOtp(email,purpose,email,code);
+   if(!validEmail(email))throw Object.assign(new Error('Enter a valid email address.'),{status:400});
+   this.verifyEmailOtp(email,purpose,email,code);this.run('DELETE FROM auth_email_otps WHERE subject=? AND purpose=?',email,purpose);
    const token=crypto_randomBytes(32).toString('base64url'),at=this.now(),expiresAt=new Date(Date.now()+OTP_TTL_MS).toISOString();
    this.run('DELETE FROM auth_email_verifications WHERE expires_at<=?',at);
    this.run('INSERT INTO auth_email_verifications(token_hash,subject,purpose,email,expires_at,created_at) VALUES(?,?,?,?,?,?)',createHash('sha256').update(token).digest('hex'),email,purpose,email,expiresAt,at);
@@ -5027,12 +5027,12 @@ class AccessControl {
    if(this.scalar('SELECT id FROM users LIMIT 1'))throw Object.assign(new Error('Initial setup is already complete.'),{status:409});
    if(!this.allowedRate(req,'setup'))throw Object.assign(new Error('Too many setup attempts. Try again shortly.'),{status:429});
     const profile=body.company||{},name=String(profile.name||'').trim(),username=String(body.username||'').trim().toLowerCase(),displayName=String(body.displayName||'').trim(),password=body.password,accountEmail=normalizeEmail(body.accountEmail),emailOtp=String(body.emailOtp||''),superUsername=String(body.superUsername||'').trim().toLowerCase(),superPassword=body.superPassword,superDisplayName=String(body.superDisplayName||'Super Administrator').trim(),hasSeparateSuper=!!(superUsername||superPassword||body.superDisplayName);
-    if(String(password||'')!==String(body.passwordConfirm||''))throw new Error('The password confirmations do not match.');
-    if(!name||!username||!displayName||!validPassword(password)||!validUsername(username))throw new Error('Enter a company name, administrator name, valid username or email, and a password of at least 12 characters.');
-    if(!validEmail(accountEmail))throw new Error('Enter a valid administrator email address.');this.verifyEmailOtp(accountEmail,'registration',accountEmail,emailOtp);
+    if(String(password||'')!==String(body.passwordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
+    if(!name||!username||!displayName||!validPassword(password)||!validUsername(username))throw Object.assign(new Error('Enter a company name, administrator name, valid username or email, and a password of at least 12 characters.'),{status:400});
+    if(!validEmail(accountEmail))throw Object.assign(new Error('Enter a valid administrator email address.'),{status:400});this.verifyEmailOtp(accountEmail,'registration',accountEmail,emailOtp);
    if(username===ADMIN_ACCESS_USERNAME||accountEmail===ADMIN_ACCESS_EMAIL||hasSeparateSuper)throw Object.assign(new Error('Create a company account here. Platform administrator setup requires verification through Admin Access password recovery.'),{status:403});
    if(hasSeparateSuper){
-    if(username===superUsername||!validUsername(superUsername)||!validPassword(superPassword))throw new Error('The optional software administrator details require a different valid username and a password of at least 12 characters.');
+    if(username===superUsername||!validUsername(superUsername)||!validPassword(superPassword))throw Object.assign(new Error('The optional software administrator details require a different valid username and a password of at least 12 characters.'),{status:400});
    }
    const companyId=randomUUID(),userId=randomUUID(),superUserId=hasSeparateSuper?randomUUID():userId,at=this.now(),passwordSalt=crypto_randomBytes(16).toString('hex'),superSalt=hasSeparateSuper?crypto_randomBytes(16).toString('hex'):passwordSalt,recovery=inertRecovery(),superRecovery=hasSeparateSuper?inertRecovery():recovery;
    const backupDir=runtime_path.join(this.dataRoot,companyId,'backups');this.validatePath(backupDir);
@@ -5052,9 +5052,9 @@ class AccessControl {
    if(!this.scalar('SELECT id FROM users LIMIT 1'))throw Object.assign(new Error('Complete first-time setup before creating another account.'),{status:409});
    if(!this.allowedRate(req,'signup'))throw Object.assign(new Error('Too many account creation attempts. Try again shortly.'),{status:429});
     const profile=body.company||{},name=String(profile.name||'').trim(),username=String(body.username||'').trim().toLowerCase(),displayName=String(body.displayName||'').trim(),password=body.password,accountEmail=normalizeEmail(body.accountEmail),emailOtp=String(body.emailOtp||'');
-    if(String(password||'')!==String(body.confirmPassword||''))throw new Error('The password confirmations do not match.');
-    if(!name||name.length>160||!displayName||displayName.length>120||!/^[a-z0-9._-]{3,40}$/.test(username)||!validPassword(password))throw new Error('Enter a company name, your full name, a valid username, and a password of at least 12 characters.');
-    if(!validEmail(accountEmail))throw new Error('Enter a valid account email address.');
+    if(String(password||'')!==String(body.confirmPassword||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
+    if(!name||name.length>160||!displayName||displayName.length>120||!/^[a-z0-9._-]{3,40}$/.test(username)||!validPassword(password))throw Object.assign(new Error('Enter a company name, your full name, a valid username, and a password of at least 12 characters.'),{status:400});
+    if(!validEmail(accountEmail))throw Object.assign(new Error('Enter a valid account email address.'),{status:400});
     if(this.scalar('SELECT id FROM users WHERE username=?',username))throw Object.assign(new Error('That username is already in use. Choose another username.'),{status:409});if(this.scalar('SELECT id FROM users WHERE lower(email)=?',accountEmail))throw Object.assign(new Error('This email address is already connected to an account.'),{status:409});
    if(this.scalar('SELECT id FROM companies WHERE lower(name)=lower(?)',name))throw Object.assign(new Error('A business with that name already exists. Choose another name.'),{status:409});
    if(username===ADMIN_ACCESS_USERNAME||accountEmail===ADMIN_ACCESS_EMAIL)throw Object.assign(new Error('This identity is reserved for separate platform administration.'),{status:403});
@@ -5086,7 +5086,7 @@ class AccessControl {
   const actor=this.authenticate(req);
    if(m==='POST'&&p==='/api/auth/email/confirm'){
     if(!actor)throw Object.assign(new Error('Sign in again to update your recovery email.'),{status:401});
-    const email=normalizeEmail(body.email),code=String(body.emailOtp||'');if(!validEmail(email))throw new Error('Enter a valid email address.');
+    const email=normalizeEmail(body.email),code=String(body.emailOtp||'');if(!validEmail(email))throw Object.assign(new Error('Enter a valid email address.'),{status:400});
     if(this.scalar('SELECT id FROM users WHERE lower(email)=? AND id<>?',email,actor.userId))throw Object.assign(new Error('That email address is already connected to another account.'),{status:409});
     this.verifyEmailOtp(actor.userId,'email-change',email,code);
     this.txn(()=>{this.run('DELETE FROM auth_email_otps WHERE subject=? AND purpose=?',actor.userId,'email-change');this.run('UPDATE users SET email=?,email_verified=1,updated_at=? WHERE id=?',email,this.now(),actor.userId);this.auditRow(actor,actor.activeCompanyId,'auth.email_verified',email)});
@@ -5115,7 +5115,7 @@ class AccessControl {
   if(!actor)throw Object.assign(new Error('Sign in to continue.'),{status:401});
   const platformResult=platformAdmin?.handle(req,url,body,actor);if(platformResult)return platformResult;
   if(m==='POST'&&p==='/api/auth/change-password'){
-   const user=this.scalar('SELECT * FROM users WHERE id=?',actor.userId);if(!timingSafeEqual(access_control_Buffer.from(access_control_scrypt(String(body.currentPassword||''),user.password_salt),'hex'),access_control_Buffer.from(user.password_hash,'hex')))throw Object.assign(new Error('Current password is incorrect.'),{status:400});if(String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw new Error('The password confirmations do not match.');if(!validPassword(body.newPassword))throw new Error('New password must contain at least 12 characters.');
+   const user=this.scalar('SELECT * FROM users WHERE id=?',actor.userId);if(!timingSafeEqual(access_control_Buffer.from(access_control_scrypt(String(body.currentPassword||''),user.password_salt),'hex'),access_control_Buffer.from(user.password_hash,'hex')))throw Object.assign(new Error('Current password is incorrect.'),{status:400});if(String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});if(!validPassword(body.newPassword))throw Object.assign(new Error('New password must contain at least 12 characters.'),{status:400});
    const salt=crypto_randomBytes(16).toString('hex');this.txn(()=>{this.run('UPDATE users SET password_salt=?,password_hash=?,updated_at=? WHERE id=?',salt,access_control_scrypt(body.newPassword,salt),this.now(),actor.userId);this.run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?',actor.userId,actor.sessionHash);this.auditRow(actor,actor.activeCompanyId,'auth.password_changed')});return {body:{success:true}};
   }
   if(m==='POST'&&p==='/api/auth/select-company'){
@@ -5128,7 +5128,7 @@ class AccessControl {
    this.requireSuper(actor);
    if(adminUsername(body.admin?.username)===ADMIN_ACCESS_USERNAME||normalizeEmail(body.admin?.email)===ADMIN_ACCESS_EMAIL)throw Object.assign(new Error('Platform administrators cannot belong to company workspaces.'),{status:403});
    if(this.scalar('SELECT id FROM users WHERE lower(username)=?',String(body.admin?.username||'').trim().toLowerCase()))throw Object.assign(new Error('Each company requires a separate user account. This username is already registered.'),{status:409});
-   this.requireSuper(actor);const profile=body.company||{},name=String(profile.name||'').trim(),admin=body.admin||{};if(!name)throw new Error('Company name is required.');if(this.scalar('SELECT id FROM companies WHERE lower(name)=lower(?)',name))throw Object.assign(new Error('A business with that name already exists.'),{status:409});const adminUsername=String(admin.username||'').trim().toLowerCase(),adminPassword=String(admin.password||''),adminEmail=normalizeEmail(admin.email),adminEmailOtp=String(admin.emailOtp||''),user=this.scalar('SELECT * FROM users WHERE username=?',adminUsername),userId=user?.id||randomUUID();if(!/^[a-z0-9._-]{3,40}$/.test(adminUsername)||(!user&&!validPassword(adminPassword)))throw new Error('Add a company administrator with a valid username and a password of at least 12 characters.');if(user?.is_super)throw new Error('A super administrator account cannot also be a company administrator.');if(user&&(!user.email_verified||!validEmail(user.email)))throw new Error('This existing account needs a verified email before it can be added to a company.');if(!user){if(!validEmail(adminEmail))throw new Error('Enter the new company administrator’s email address.');if(this.scalar('SELECT id FROM users WHERE lower(email)=?',adminEmail))throw Object.assign(new Error('This email address is already connected to an account.'),{status:409});this.verifyEmailOtp(`${actor.userId}:company-admin:${adminEmail}`,'company-admin',adminEmail,adminEmailOtp)}const companyId=randomUUID(),at=this.now(),backupDir=runtime_path.join(this.dataRoot,companyId,'backups');this.validatePath(backupDir);const dataPath=runtime_path.join(this.dataRoot,companyId,'business.sqlite'),limits=body.roleLimits||{company_admin:2,accountant:3,salesperson:10,storekeeper:10,manager:10,custom:10},modules=body.modules||Object.fromEntries(scopes.map(s=>[s,true])),userLimit=Math.min(500,Math.max(1,Math.floor(Number(body.userLimit||15))));if(Number(body.userLimit||15)>500||Number(body.userLimit||15)<1)throw new Error('Maximum users must be between 1 and 500.');if(Number(limits.company_admin??2)<1)throw new Error('Allow at least one company administrator.');
+   this.requireSuper(actor);const profile=body.company||{},name=String(profile.name||'').trim(),admin=body.admin||{};if(!name)throw Object.assign(new Error('Company name is required.'),{status:400});if(this.scalar('SELECT id FROM companies WHERE lower(name)=lower(?)',name))throw Object.assign(new Error('A business with that name already exists.'),{status:409});const adminUsername=String(admin.username||'').trim().toLowerCase(),adminPassword=String(admin.password||''),adminEmail=normalizeEmail(admin.email),adminEmailOtp=String(admin.emailOtp||''),user=this.scalar('SELECT * FROM users WHERE username=?',adminUsername),userId=user?.id||randomUUID();if(!/^[a-z0-9._-]{3,40}$/.test(adminUsername)||(!user&&!validPassword(adminPassword)))throw Object.assign(new Error('Add a company administrator with a valid username and a password of at least 12 characters.'),{status:400});if(user?.is_super)throw Object.assign(new Error('A super administrator account cannot also be a company administrator.'),{status:400});if(user&&(!user.email_verified||!validEmail(user.email)))throw Object.assign(new Error('This existing account needs a verified email before it can be added to a company.'),{status:400});if(!user){if(!validEmail(adminEmail))throw Object.assign(new Error('Enter the new company administrator’s email address.'),{status:400});if(this.scalar('SELECT id FROM users WHERE lower(email)=?',adminEmail))throw Object.assign(new Error('This email address is already connected to an account.'),{status:409});this.verifyEmailOtp(`${actor.userId}:company-admin:${adminEmail}`,'company-admin',adminEmail,adminEmailOtp)}const companyId=randomUUID(),at=this.now(),backupDir=runtime_path.join(this.dataRoot,companyId,'backups');this.validatePath(backupDir);const dataPath=runtime_path.join(this.dataRoot,companyId,'business.sqlite'),limits=body.roleLimits||{company_admin:2,accountant:3,salesperson:10,storekeeper:10,manager:10,custom:10},modules=body.modules||Object.fromEntries(scopes.map(s=>[s,true])),userLimit=Math.min(500,Math.max(1,Math.floor(Number(body.userLimit||15))));if(Number(body.userLimit||15)>500||Number(body.userLimit||15)<1)throw Object.assign(new Error('Maximum users must be between 1 and 500.'),{status:400});if(Number(limits.company_admin??2)<1)throw Object.assign(new Error('Allow at least one company administrator.'),{status:400});
    mkdirSync(runtime_path.dirname(dataPath),{recursive:true});mkdirSync(backupDir,{recursive:true});const company={id:companyId,name,profile:{...profile,name},dataPath,backupDir,role_limits:limits,modules,enabled:1,user_limit:userLimit};this.onCompanyCreate(company,{isInitial:false});
      this.txn(()=>{this.run('INSERT INTO companies VALUES(?,?,?,?,?,?,?,?,?,?,?)',companyId,name,JSON.stringify(company.profile),dataPath,backupDir,1,userLimit,JSON.stringify(limits),JSON.stringify(modules),at,at);if(!user){const salt=crypto_randomBytes(16).toString('hex'),recovery=inertRecovery();this.run('INSERT INTO users(id,username,display_name,password_salt,password_hash,recovery_salt,recovery_hash,active,is_super,created_at,updated_at,email,email_verified) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',userId,adminUsername,String(admin.displayName||adminUsername),salt,access_control_scrypt(adminPassword,salt),recovery.salt,recovery.hash,1,0,at,at,adminEmail,1);this.run('DELETE FROM auth_email_otps WHERE subject=? AND purpose=?',`${actor.userId}:company-admin:${adminEmail}`,'company-admin')}this.run('INSERT INTO memberships VALUES(?,?,?,?,?,?,?)',companyId,userId,'company_admin',1,JSON.stringify(rolePermissions('company_admin')),at,at);this.auditRow(actor,companyId,'company.created',name);this.auditRow(actor,companyId,'company.admin_created',adminUsername)});return {body:{id:companyId,name,enabled:1,userLimit,roleLimits:limits,modules,administrator:{username:adminUsername,existingUser:!!user}}};
   }
@@ -5136,8 +5136,8 @@ class AccessControl {
    this.requireSuper(actor);
    if(Object.keys(body).some(key=>!['enabled','userLimit','roleLimits','modules'].includes(key)))throw Object.assign(new Error('Platform controls manage access, allowances and features. Private company profiles must be edited by the company’s own administrator.'),{status:403});
    platformAdmin?.guardCompanyEdit(p.split('/').pop());
-   this.requireSuper(actor);const companyId=p.split('/').pop(),existing=this.scalar('SELECT * FROM companies WHERE id=?',companyId);if(!existing)throw new Error('Company not found.');const name=String(body.name||existing.name).trim(),profile=body.profile||JSON.parse(existing.profile_json),userLimit=body.userLimit===undefined?existing.user_limit:Math.floor(Number(body.userLimit)),roleLimits=body.roleLimits||JSON.parse(existing.role_limits_json),modules=body.modules||JSON.parse(existing.modules_json),enabled=body.enabled===undefined?existing.enabled:(body.enabled?1:0);
-   if(!name)throw new Error('Company name is required.');if(userLimit<1||userLimit>500||!Number.isFinite(userLimit))throw new Error('Maximum users must be between 1 and 500.');if(this.scalar('SELECT id FROM companies WHERE lower(name)=lower(?) AND id<>?',name,companyId))throw Object.assign(new Error('A business with that name already exists.'),{status:409});if(this.scalar('SELECT count(*) n FROM memberships WHERE company_id=? AND active=1',companyId).n>userLimit)throw Object.assign(new Error('The new user limit is below this company’s active user count.'),{status:409});if(!platformAdmin&&existing.enabled&&!enabled&&this.scalar('SELECT count(*) n FROM companies WHERE enabled=1').n<=1)throw new Error('Keep at least one active company so the software administrators can continue managing the system.');
+   this.requireSuper(actor);const companyId=p.split('/').pop(),existing=this.scalar('SELECT * FROM companies WHERE id=?',companyId);if(!existing)throw Object.assign(new Error('Company not found.'),{status:404});const name=String(body.name||existing.name).trim(),profile=body.profile||JSON.parse(existing.profile_json),userLimit=body.userLimit===undefined?existing.user_limit:Math.floor(Number(body.userLimit)),roleLimits=body.roleLimits||JSON.parse(existing.role_limits_json),modules=body.modules||JSON.parse(existing.modules_json),enabled=body.enabled===undefined?existing.enabled:(body.enabled?1:0);
+   if(!name)throw Object.assign(new Error('Company name is required.'),{status:400});if(userLimit<1||userLimit>500||!Number.isFinite(userLimit))throw Object.assign(new Error('Maximum users must be between 1 and 500.'),{status:400});if(this.scalar('SELECT id FROM companies WHERE lower(name)=lower(?) AND id<>?',name,companyId))throw Object.assign(new Error('A business with that name already exists.'),{status:409});if(this.scalar('SELECT count(*) n FROM memberships WHERE company_id=? AND active=1',companyId).n>userLimit)throw Object.assign(new Error('The new user limit is below this company’s active user count.'),{status:409});if(!platformAdmin&&existing.enabled&&!enabled&&this.scalar('SELECT count(*) n FROM companies WHERE enabled=1').n<=1)throw Object.assign(new Error('Keep at least one active company so the software administrators can continue managing the system.'),{status:400});
    this.run('UPDATE companies SET user_limit=?,role_limits_json=?,modules_json=?,enabled=?,updated_at=? WHERE id=?',userLimit,JSON.stringify(roleLimits),JSON.stringify(modules),enabled,this.now(),companyId);this.auditRow(actor,companyId,enabled?'company.updated':'company.disabled');return {body:{success:true}};
   }
   if(m==='GET'&&p==='/api/admin/roles'){
@@ -5151,9 +5151,9 @@ class AccessControl {
    this.requireCompanyAdmin(actor,String(body.companyId||actor.activeCompanyId||''));
    if(adminUsername(body.username)===ADMIN_ACCESS_USERNAME||normalizeEmail(body.email)===ADMIN_ACCESS_EMAIL)throw Object.assign(new Error('Platform administrators cannot belong to company workspaces.'),{status:403});
    if(this.scalar('SELECT id FROM users WHERE lower(username)=?',String(body.username||'').trim().toLowerCase()))throw Object.assign(new Error('Use a separate account for each company. This username is already registered.'),{status:409});
-   const companyId=String(body.companyId||actor.activeCompanyId||''),company=this.requireCompanyAdmin(actor,companyId),role=String(body.role||'custom');if(!['company_admin','accountant','salesperson','storekeeper','manager','custom'].includes(role))throw new Error('Choose a supported user role.');
+   const companyId=String(body.companyId||actor.activeCompanyId||''),company=this.requireCompanyAdmin(actor,companyId),role=String(body.role||'custom');if(!['company_admin','accountant','salesperson','storekeeper','manager','custom'].includes(role))throw Object.assign(new Error('Choose a supported user role.'),{status:400});
    const total=this.scalar('SELECT count(*) n FROM memberships WHERE company_id=? AND active=1',companyId).n;if(total>=company.user_limit)throw Object.assign(new Error('This company has reached its user limit.'),{status:409});const roleLimits=JSON.parse(company.role_limits_json),used=this.scalar('SELECT count(*) n FROM memberships WHERE company_id=? AND role=? AND active=1',companyId,role).n;if(used>=(roleLimits[role]??company.user_limit))throw Object.assign(new Error('This role has reached its user limit.'),{status:409});
-    const username=String(body.username||'').trim().toLowerCase(),password=body.password,email=normalizeEmail(body.email);if(!/^[a-z0-9._-]{3,40}$/.test(username))throw new Error('Enter a valid username.');const existing=this.scalar('SELECT * FROM users WHERE username=?',username),userId=existing?.id||randomUUID();if(!existing&&!validPassword(password))throw new Error('A new user password must contain at least 12 characters.');if(existing&&this.scalar('SELECT 1 FROM memberships WHERE company_id=? AND user_id=?',companyId,userId))throw Object.assign(new Error('This user already belongs to the selected company.'),{status:409});if(existing&&(!existing.email_verified||!validEmail(existing.email)))throw new Error('This account must verify its email before it can be added to a company.');if(!existing){if(!validEmail(email))throw new Error('Enter the new user’s email address.');if(this.scalar('SELECT id FROM users WHERE lower(email)=?',email))throw Object.assign(new Error('This email address is already connected to an account.'),{status:409});this.verifyEmailOtp(`admin-user:${actor.userId}:${companyId}:${email}`,'admin-user',email,String(body.emailOtp||''))}const salt=crypto_randomBytes(16).toString('hex'),recovery=inertRecovery(),at=this.now(),permissions=role==='custom'?body.permissions||emptyPermissions():{...rolePermissions(role),...(body.permissions||{})};
+    const username=String(body.username||'').trim().toLowerCase(),password=body.password,email=normalizeEmail(body.email);if(!/^[a-z0-9._-]{3,40}$/.test(username))throw Object.assign(new Error('Enter a valid username.'),{status:400});const existing=this.scalar('SELECT * FROM users WHERE username=?',username),userId=existing?.id||randomUUID();if(!existing&&!validPassword(password))throw Object.assign(new Error('A new user password must contain at least 12 characters.'),{status:400});if(existing&&this.scalar('SELECT 1 FROM memberships WHERE company_id=? AND user_id=?',companyId,userId))throw Object.assign(new Error('This user already belongs to the selected company.'),{status:409});if(existing&&(!existing.email_verified||!validEmail(existing.email)))throw Object.assign(new Error('This account must verify its email before it can be added to a company.'),{status:400});if(!existing){if(!validEmail(email))throw Object.assign(new Error('Enter the new user’s email address.'),{status:400});if(this.scalar('SELECT id FROM users WHERE lower(email)=?',email))throw Object.assign(new Error('This email address is already connected to an account.'),{status:409});this.verifyEmailOtp(`admin-user:${actor.userId}:${companyId}:${email}`,'admin-user',email,String(body.emailOtp||''))}const salt=crypto_randomBytes(16).toString('hex'),recovery=inertRecovery(),at=this.now(),permissions=role==='custom'?body.permissions||emptyPermissions():{...rolePermissions(role),...(body.permissions||{})};
      this.txn(()=>{if(!existing){this.run('INSERT INTO users(id,username,display_name,password_salt,password_hash,recovery_salt,recovery_hash,active,is_super,created_at,updated_at,email,email_verified) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',userId,username,String(body.displayName||username),salt,access_control_scrypt(password,salt),recovery.salt,recovery.hash,1,0,at,at,email,1);this.run('DELETE FROM auth_email_otps WHERE subject=? AND purpose=?',`admin-user:${actor.userId}:${companyId}:${email}`,'admin-user')}this.run('INSERT INTO memberships VALUES(?,?,?,?,?,?,?)',companyId,userId,role,body.active===false?0:1,JSON.stringify(permissions),at,at);this.auditRow(actor,companyId,existing?'user.added_to_company':'user.created',username)});return {body:{id:userId,username,displayName:existing?.display_name||String(body.displayName||username),role,active:true,existingUser:!!existing}};
   }
   const userMatch=p.match(/^\/api\/admin\/users\/([^/]+)$/);
@@ -5161,17 +5161,17 @@ class AccessControl {
    this.requireCompanyAdmin(actor,String(body.companyId||actor.activeCompanyId||''));
    if(protectedAdmin(this.scalar('SELECT * FROM users WHERE id=?',userMatch[1])))throw Object.assign(new Error('Platform administrator credentials cannot be changed from a company account.'),{status:403});
    if(this.scalar('SELECT 1 FROM memberships WHERE user_id=? AND company_id<>?',userMatch[1],String(body.companyId||actor.activeCompanyId||'')))throw Object.assign(new Error('This legacy shared account requires an account separation review before its credentials or permissions can be changed.'),{status:409});
-   const userId=userMatch[1],companyId=String(body.companyId||actor.activeCompanyId||''),company=this.requireCompanyAdmin(actor,companyId),membership=this.scalar('SELECT m.*,u.username FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=? AND m.user_id=?',companyId,userId);if(!membership)throw new Error('User not found.');if(body.resetPassword&&!validPassword(body.newPassword))throw new Error('The new password must contain at least 12 characters.');
-   if(body.permissions){membership.permissions_json=JSON.stringify(body.permissions)}if(body.role){if(!['company_admin','accountant','salesperson','storekeeper','manager','custom'].includes(body.role))throw new Error('Choose a supported user role.');membership.role=String(body.role)}if(body.active!==undefined)membership.active=body.active?1:0;
+   const userId=userMatch[1],companyId=String(body.companyId||actor.activeCompanyId||''),company=this.requireCompanyAdmin(actor,companyId),membership=this.scalar('SELECT m.*,u.username FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=? AND m.user_id=?',companyId,userId);if(!membership)throw Object.assign(new Error('User not found.'),{status:404});if(userId===actor.userId&&((body.active!==undefined&&!body.active)||(body.role&&String(body.role)!==membership.role)))throw Object.assign(new Error('You cannot deactivate your own account or change your own role. Ask another administrator to do this.'),{status:400});if(body.resetPassword&&!validPassword(body.newPassword))throw Object.assign(new Error('The new password must contain at least 12 characters.'),{status:400});
+   if(body.permissions){membership.permissions_json=JSON.stringify(body.permissions)}if(body.role){if(!['company_admin','accountant','salesperson','storekeeper','manager','custom'].includes(body.role))throw Object.assign(new Error('Choose a supported user role.'),{status:400});membership.role=String(body.role)}if(body.active!==undefined)membership.active=body.active?1:0;
    const roleLimits=JSON.parse(company.role_limits_json);if(membership.active){const total=this.scalar('SELECT count(*) n FROM memberships WHERE company_id=? AND active=1 AND user_id<>?',companyId,userId).n;if(total>=company.user_limit)throw Object.assign(new Error('This company has reached its active user limit.'),{status:409});const used=this.scalar('SELECT count(*) n FROM memberships WHERE company_id=? AND active=1 AND role=? AND user_id<>?',companyId,membership.role,userId).n;if(used>=(roleLimits[membership.role]??company.user_limit))throw Object.assign(new Error('This role has reached its active user limit.'),{status:409});}
-   const remainingAdmins=this.scalar("SELECT count(*) n FROM memberships WHERE company_id=? AND role='company_admin' AND active=1 AND user_id<>?",companyId,userId).n;if(remainingAdmins+(membership.active&&membership.role==='company_admin'?1:0)<1)throw new Error('Keep at least one active company administrator.');
-   const displayName=body.displayName===undefined?null:String(body.displayName).trim();if(displayName!==null&&(!displayName||displayName.length>120))throw new Error('Enter a full name of 1 to 120 characters.');
+   const remainingAdmins=this.scalar("SELECT count(*) n FROM memberships WHERE company_id=? AND role='company_admin' AND active=1 AND user_id<>?",companyId,userId).n;if(remainingAdmins+(membership.active&&membership.role==='company_admin'?1:0)<1)throw Object.assign(new Error('Keep at least one active company administrator.'),{status:400});
+   const displayName=body.displayName===undefined?null:String(body.displayName).trim();if(displayName!==null&&(!displayName||displayName.length>120))throw Object.assign(new Error('Enter a full name of 1 to 120 characters.'),{status:400});
    this.txn(()=>{this.run('UPDATE memberships SET role=?,active=?,permissions_json=?,updated_at=? WHERE company_id=? AND user_id=?',membership.role,membership.active,membership.permissions_json,this.now(),companyId,userId);if(displayName!==null)this.run('UPDATE users SET display_name=?,updated_at=? WHERE id=?',displayName,this.now(),userId);if(body.resetPassword){const salt=crypto_randomBytes(16).toString('hex');this.run('UPDATE users SET password_salt=?,password_hash=?,updated_at=? WHERE id=?',salt,access_control_scrypt(body.newPassword,salt),userId);this.run('DELETE FROM sessions WHERE user_id=?',userId)}this.auditRow(actor,companyId,'user.updated',membership.username)});return {body:{success:true}};
   }
   if(userMatch&&m==='DELETE'){
    this.requireCompanyAdmin(actor,String(body.companyId||actor.activeCompanyId||''));
    if(protectedAdmin(this.scalar('SELECT * FROM users WHERE id=?',userMatch[1])))throw Object.assign(new Error('The platform administrator cannot be removed from a company account.'),{status:403});
-   const userId=userMatch[1],companyId=String(body.companyId||actor.activeCompanyId||''),company=this.requireCompanyAdmin(actor,companyId),membership=this.scalar('SELECT m.*,u.username FROM memberships m JOIN users u ON u.id=m.user_id WHERE company_id=? AND user_id=?',companyId,userId);if(!membership)throw new Error('User not found.');if(membership.role==='company_admin')throw new Error('Deactivate the administrator or promote another first.');this.txn(()=>{this.run('DELETE FROM memberships WHERE company_id=? AND user_id=?',companyId,userId);this.auditRow(actor,companyId,'user.removed',membership.username);if(!this.scalar('SELECT user_id FROM memberships WHERE user_id=? LIMIT 1',userId)){this.run('DELETE FROM sessions WHERE user_id=?',userId);this.run('DELETE FROM users WHERE id=?',userId)}});return {body:{success:true}};
+   const userId=userMatch[1],companyId=String(body.companyId||actor.activeCompanyId||''),company=this.requireCompanyAdmin(actor,companyId),membership=this.scalar('SELECT m.*,u.username FROM memberships m JOIN users u ON u.id=m.user_id WHERE company_id=? AND user_id=?',companyId,userId);if(!membership)throw Object.assign(new Error('User not found.'),{status:404});if(membership.role==='company_admin')throw Object.assign(new Error('Deactivate the administrator or promote another first.'),{status:400});this.txn(()=>{this.run('DELETE FROM memberships WHERE company_id=? AND user_id=?',companyId,userId);this.auditRow(actor,companyId,'user.removed',membership.username);if(!this.scalar('SELECT user_id FROM memberships WHERE user_id=? LIMIT 1',userId)){this.run('DELETE FROM sessions WHERE user_id=?',userId);this.run('DELETE FROM users WHERE id=?',userId)}});return {body:{success:true}};
   }
   if(m==='GET'&&p==='/api/admin/audit'){
    if(actor.isSuper)return {body:this.all("SELECT username,company_name AS companyName,action,'' AS details,created_at AS date FROM audit WHERE action LIKE 'company.%' OR action IN ('auth.admin_login_otp','auth.admin_provisioned') ORDER BY created_at DESC LIMIT 1000")};
@@ -5263,6 +5263,9 @@ function migrateCompanyProfiles() {
   db.exec(`CREATE TABLE IF NOT EXISTS company_properties(id TEXT PRIMARY KEY,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'Other',unit TEXT NOT NULL DEFAULT 'each',quantity REAL NOT NULL DEFAULT 1,purchase_cost REAL NOT NULL DEFAULT 0,purchase_date TEXT NOT NULL,condition TEXT NOT NULL DEFAULT 'Good',location TEXT NOT NULL DEFAULT '',serial_number TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_company_properties_name ON company_properties(name); CREATE TABLE IF NOT EXISTS resource_usage(id TEXT PRIMARY KEY,resource_id TEXT NOT NULL REFERENCES company_properties(id),project_key TEXT NOT NULL,usage_date TEXT NOT NULL,quantity REAL NOT NULL DEFAULT 1,notes TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_resource_usage_resource_date ON resource_usage(resource_id,usage_date); CREATE INDEX IF NOT EXISTS idx_resource_usage_project ON resource_usage(project_key);`);
   db.exec(`CREATE TABLE IF NOT EXISTS repair_intakes(id TEXT PRIMARY KEY,intake_number TEXT NOT NULL UNIQUE,request_id TEXT NOT NULL DEFAULT '',company_id TEXT NOT NULL REFERENCES companies(id),intake_type TEXT NOT NULL DEFAULT 'repair_goods',status TEXT NOT NULL DEFAULT 'received',source_document_type TEXT NOT NULL DEFAULT '',source_document_id TEXT NOT NULL DEFAULT '',customer_id TEXT REFERENCES customers(id),supplier_id TEXT REFERENCES suppliers(id),repair_agent_supplier_id TEXT REFERENCES suppliers(id),item_name TEXT NOT NULL,item_description TEXT NOT NULL DEFAULT '',serial_number TEXT NOT NULL DEFAULT '',fault_description TEXT NOT NULL,condition_on_receipt TEXT NOT NULL DEFAULT '',accessories TEXT NOT NULL DEFAULT '',received_at TEXT NOT NULL,received_by TEXT NOT NULL,received_contact TEXT NOT NULL DEFAULT '',location TEXT NOT NULL DEFAULT '',sent_for_repair_at TEXT NOT NULL DEFAULT '',sent_for_repair_by TEXT NOT NULL DEFAULT '',workflow_stages TEXT NOT NULL DEFAULT '["goods_received"]',inspection_notes TEXT NOT NULL DEFAULT '',repair_notes TEXT NOT NULL DEFAULT '',resolution TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS idx_repair_intake_request ON repair_intakes(request_id) WHERE request_id <> ''; CREATE INDEX IF NOT EXISTS idx_repair_intake_company ON repair_intakes(company_id,received_at); CREATE INDEX IF NOT EXISTS idx_repair_intake_source ON repair_intakes(source_document_type,source_document_id);`);
   for(const [column,definition] of [['repair_agent_supplier_id','TEXT REFERENCES suppliers(id)'],['sent_for_repair_at',"TEXT NOT NULL DEFAULT ''"],['sent_for_repair_by',"TEXT NOT NULL DEFAULT ''"]])addColumnIfMissing('repair_intakes',column,definition);
+  for(const [table,column,definition] of [['products','warranty_months','INTEGER NOT NULL DEFAULT 0'],['services','warranty_months','INTEGER NOT NULL DEFAULT 0'],['invoice_items','serial_numbers',"TEXT NOT NULL DEFAULT ''"],['invoice_items','warranty_months','INTEGER NOT NULL DEFAULT 0'],['invoice_items','warranty_until',"TEXT NOT NULL DEFAULT ''"],['repair_intakes','source_line_id',"TEXT NOT NULL DEFAULT ''"],['repair_intakes','purchase_date',"TEXT NOT NULL DEFAULT ''"],['repair_intakes','warranty_until',"TEXT NOT NULL DEFAULT ''"],['repair_intakes','warranty_status',"TEXT NOT NULL DEFAULT ''"]])addColumnIfMissing(table,column,definition);
+  for(const [column,definition] of [['resolution_type',"TEXT NOT NULL DEFAULT ''"],['rma_number',"TEXT NOT NULL DEFAULT ''"],['supplier_returned_at',"TEXT NOT NULL DEFAULT ''"],['replacement_serial',"TEXT NOT NULL DEFAULT ''"],['refund_amount','REAL NOT NULL DEFAULT 0'],['refund_reference',"TEXT NOT NULL DEFAULT ''"],['returned_to_customer_at',"TEXT NOT NULL DEFAULT ''"],['returned_by',"TEXT NOT NULL DEFAULT ''"],['collected_by',"TEXT NOT NULL DEFAULT ''"],['charge_invoice_id',"TEXT NOT NULL DEFAULT ''"],['closed_at',"TEXT NOT NULL DEFAULT ''"],['history',"TEXT NOT NULL DEFAULT '[]'"]])addColumnIfMissing('repair_intakes',column,definition);
+  db.exec(`CREATE TABLE IF NOT EXISTS warranty_claims(id TEXT PRIMARY KEY,claim_number TEXT NOT NULL DEFAULT '',request_id TEXT NOT NULL DEFAULT '',invoice_id TEXT REFERENCES invoices(id),invoice_item_id TEXT REFERENCES invoice_items(id),customer_id TEXT REFERENCES customers(id),product_id TEXT REFERENCES products(id),claim_quantity REAL NOT NULL DEFAULT 1,claim_date TEXT NOT NULL DEFAULT '',warranty_until TEXT NOT NULL DEFAULT '',issue TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'open',service_bill_amount REAL NOT NULL DEFAULT 0,service_bill_reference TEXT NOT NULL DEFAULT '',service_bill_date TEXT NOT NULL DEFAULT '',resolution_type TEXT NOT NULL DEFAULT '',resolution_date TEXT NOT NULL DEFAULT '',replacement_product_id TEXT REFERENCES products(id),replacement_quantity REAL NOT NULL DEFAULT 0,replacement_movement_id TEXT NOT NULL DEFAULT '',refund_amount REAL NOT NULL DEFAULT 0,refund_method TEXT NOT NULL DEFAULT '',refund_reference TEXT NOT NULL DEFAULT '',refund_date TEXT NOT NULL DEFAULT '',resolution_request_id TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS warranty_claim_events(id TEXT PRIMARY KEY,claim_id TEXT NOT NULL REFERENCES warranty_claims(id),event_type TEXT NOT NULL DEFAULT '',from_status TEXT NOT NULL DEFAULT '',to_status TEXT NOT NULL DEFAULT '',amount REAL NOT NULL DEFAULT 0,notes TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT '');`);
   addColumnIfMissing('companies','document_color',"TEXT NOT NULL DEFAULT '#1f5fae'");
   addColumnIfMissing('companies','receiver_key',"TEXT NOT NULL DEFAULT ''");
   run("INSERT OR IGNORE INTO settings(id,company_name,currency,locale,email,phone,address,tax_number,updated_at) VALUES (1,'Meridian Supply Co.','LKR','en-LK','','','','',?)",stamp);
@@ -5321,11 +5324,7 @@ const refreshPurchase = purchaseId => {
   const paid = one('SELECT COALESCE(SUM(amount),0) AS total FROM supplier_payments WHERE purchase_id = ?', purchaseId).total;
   run('UPDATE purchases SET status = ?, updated_at = ? WHERE id = ?', paid >= purchase.total ? (paid > purchase.total ? 'overpaid' : 'paid') : (paid > 0 ? 'partial' : 'open'), now(), purchaseId);
 };
-const nextNumber = (kind, prefix) => {
-  run('INSERT OR IGNORE INTO sequences(name,value) VALUES (?,0)', kind);
-  run('UPDATE sequences SET value=value+1 WHERE name=?', kind);
-  return `${prefix}-${String(one('SELECT value FROM sequences WHERE name=?', kind).value).padStart(5, '0')}`;
-};
+const nextNumber = (kind, prefix) => numberingNext(kind, prefix);
 function nextProjectKey(prefix,date=today()) {
   const year=String(date).slice(0,4),sequence=`project:${prefix}:${year}`;
   run('INSERT OR IGNORE INTO sequences(name,value) VALUES (?,0)',sequence);
@@ -5455,6 +5454,7 @@ function snapshotCompanyDatabase(targetPath){
   try{unlinkSync(targetPath);}catch{}
   const escaped=String(targetPath).replaceAll("'","''");
   db.exec(`PRAGMA wal_checkpoint(FULL); VACUUM INTO '${escaped}'`);
+  try{globalThis.INVOICEY_BACKUP_HOOKS?.addTeam(targetPath,currentTenant()?.company?.id);}catch(error){console.error('The team list could not be added to the backup:',error.message);}
   const integrity=one(`PRAGMA integrity_check`);
   if(String(integrity?.integrity_check||'').toLowerCase()!=='ok')throw new Error('The company backup failed its integrity check.');
   return targetPath;
@@ -5497,20 +5497,29 @@ function backupStatus(){
     :{fileName:tenantBackupName(),updatedAt:'',available:false,format:'private-company-sqlite'};
 }
 
-function restoreCompanySnapshot(archivePath){
+// Sales staff only see documents they created, so restored records must point at the recreated logins.
+function relinkCreators(ids){
+  const pairs=Object.entries(ids||{}).filter(([from,to])=>from&&to&&from!==to);
+  if(!pairs.length)return;
+  const tables=BACKUP_TABLES.filter(table=>db.prepare('PRAGMA table_info("'+table+'")').all().some(column=>column.name==='created_by'));
+  inTransaction(()=>{for(const table of tables){const update=db.prepare('UPDATE "'+table+'" SET created_by=? WHERE created_by=?');for(const [from,to] of pairs)update.run(to,from);}});
+}
+function restoreCompanySnapshot(archivePath,options={}){
   const escaped=String(archivePath).replaceAll("'","''");
-  let attached=false,transactionStarted=false,committed=false;
+  db.exec(`ATTACH DATABASE '${escaped}' AS restore_source`);
+  let committed=false,teamRows=[],sameAccount=false;
   try{
-    db.exec(`ATTACH DATABASE '${escaped}' AS restore_source`);attached=true;
     const sourceTables=db.prepare("SELECT name FROM restore_source.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row=>row.name);
     if(!sourceTables.length)throw new InputError('The account backup does not contain a company database.');
     const expectedTenant=currentTenant()?.company?.id||'';
     const sourceTenant=db.prepare("SELECT value FROM restore_source.app_metadata WHERE key='tenant_id' LIMIT 1").get()?.value||'';
-    if(!expectedTenant||sourceTenant!==expectedTenant)throw new InputError('This backup belongs to a different company account. No records were restored.');
+    sameAccount=sourceTenant===expectedTenant;
+    if(!expectedTenant||(!options.foreign&&!sameAccount))throw new InputError('This backup belongs to a different company account. No records were restored.');
+    try{if(sourceTables.includes('backup_team'))teamRows=db.prepare('SELECT * FROM restore_source.backup_team').all();}catch{teamRows=[];}
     const currentTables=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(row=>row.name));
     const tables=sourceTables.filter(name=>currentTables.has(name));
     if(!tables.includes('companies')||!tables.includes('settings'))throw new InputError('The account backup is incomplete or incompatible.');
-    db.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE;');transactionStarted=true;
+    db.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE;');
     for(const table of tables.slice().reverse())db.exec(`DELETE FROM "${table.replaceAll('"','""')}"`);
     for(const table of tables){
       const safe=table.replaceAll('"','""');
@@ -5519,17 +5528,16 @@ function restoreCompanySnapshot(archivePath){
       const list=columns.map(column=>`"${String(column).replaceAll('"','""')}"`).join(',');
       db.exec(`INSERT INTO "${safe}" (${list}) SELECT ${list} FROM restore_source."${safe}"`);
     }
-    db.exec('COMMIT; PRAGMA foreign_keys=ON;');transactionStarted=false;committed=true;
-  }catch(error){
-    if(transactionStarted)try{db.exec('ROLLBACK;');}catch{}
-    try{db.exec('PRAGMA foreign_keys=ON;');}catch{}
-    if(error instanceof InputError)throw error;
-    throw new InputError('The account backup is invalid, unreadable, or incompatible.');
-  }finally{if(attached)try{db.exec('DETACH DATABASE restore_source');}catch{} }
+    db.prepare("INSERT OR REPLACE INTO app_metadata(key,value) VALUES('tenant_id',?)").run(expectedTenant);
+    db.exec('COMMIT; PRAGMA foreign_keys=ON;');committed=true;
+  }catch(error){try{db.exec('ROLLBACK; PRAGMA foreign_keys=ON;');}catch{}throw error}
+  finally{try{db.exec('DETACH DATABASE restore_source');}catch{} }
   if(!committed)throw new InputError('The account backup could not be restored.');
   platformAdmin?.invalidateUsage(currentTenant()?.company?.id);
   migrateCompanyProfiles();
-  return {success:true,restoredAt:now(),backup:backupStatus()};
+  let team=null;
+  if(teamRows.length&&!sameAccount){try{team=globalThis.INVOICEY_BACKUP_HOOKS?.restoreTeam(currentTenant()?.company?.id,teamRows)||null;if(team){relinkCreators(team.ids);delete team.ids;}}catch(error){console.error('The team list could not be restored:',error.message);}}
+  return {success:true,restoredAt:now(),backup:backupStatus(),team,fromAnotherAccount:!!options.foreign};
 }
 
 function bootstrap() {
@@ -5613,14 +5621,14 @@ function normalizeItems(items, kind) {
       const price=amount(row.unitPrice??service?.unit_price??0,'Service charge');
       const cost=amount(row.unitCost??service?.unit_cost??0,'Service cost');
       const line=Math.round(qty*price*100)/100,discountAmount=Math.round(line*discountPercent)/100;
-      return {itemType:'service',product:null,service,serviceId,title,description:String(row.serviceDescription??service?.description??''),code:String(service?.code||''),qty,price,cost,line,discountPercent,discountAmount};
+      return {itemType:'service',product:null,service,serviceId,title,description:String(row.serviceDescription??service?.description??''),code:String(service?.code||''),qty,price,cost,line,discountPercent,discountAmount,warrantyMonths:warrantyMonthsValue(row.warrantyMonths??service?.warranty_months??0),serials:''};
     }
     const product=one('SELECT * FROM products WHERE id=?',required(row.productId,'Product'));
     if(!product)throw new InputError('One of the selected products no longer exists.');
     const price=amount(kind==='purchase'?(row.unitCost??product.purchase_price):(row.unitPrice??product.selling_price),kind==='purchase'?'Purchase price':'Selling price');
     const cost=kind==='purchase'?price:amount(row.unitCost??product.purchase_price,'Product cost');
     const line=Math.round(qty*price*100)/100,discountAmount=Math.round(line*discountPercent)/100;
-    return {itemType:'product',product,service:null,serviceId:null,title:product.name,description:String(row.productDescription??product.description??''),code:product.sku,qty,price,cost,line,discountPercent,discountAmount};
+    return {itemType:'product',product,service:null,serviceId:null,title:product.name,description:String(row.productDescription??product.description??''),code:product.sku,qty,price,cost,line,discountPercent,discountAmount,warrantyMonths:warrantyMonthsValue(row.warrantyMonths??product.warranty_months??0),serials:cleanSerialNumbers(row.serialNumbers)};
   });
   if(kind==='invoice'){
     const requested=new Map();for(const line of normalized)if(line.itemType==='product')requested.set(line.product.id,(requested.get(line.product.id)||0)+line.qty);
@@ -5629,6 +5637,12 @@ function normalizeItems(items, kind) {
   return normalized;
 }
 
+// Warranty months are set once on the product/service and copied to each sold
+// line with its serial numbers, so later claims can be filled from the sale.
+function warrantyMonthsValue(value){const n=Number(value??0);if(!Number.isInteger(n)||n<0||n>600)throw new InputError('Warranty must be a whole number of months between 0 and 600.');return n;}
+function warrantyUntilDate(date,months){if(!months||!/^\d{4}-\d{2}-\d{2}/.test(String(date||'')))return '';const [y,m,d]=String(date).slice(0,10).split('-').map(Number),target=new Date(Date.UTC(y,m-1+months,1)),last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();target.setUTCDate(Math.min(d,last));return target.toISOString().slice(0,10);}
+function cleanSerialNumbers(value){return [...new Set(String(value||'').split(/[\n,;]+/).map(s=>s.trim()).filter(Boolean))].slice(0,500).join('\n').slice(0,8000);}
+function invoiceLineWarranty(lineId,line,date){run('UPDATE invoice_items SET serial_numbers=?,warranty_months=?,warranty_until=? WHERE id=?',line.serials||'',line.warrantyMonths||0,warrantyUntilDate(date,line.warrantyMonths||0),lineId);}
 function createInvoice(data, quotationId = null, inheritedProjectKey = null) {
   const customerId = required(data.customerId, 'Customer');
   if (!one('SELECT id FROM customers WHERE id=?',customerId)) throw new InputError('Select a valid customer.');
@@ -5640,7 +5654,7 @@ function createInvoice(data, quotationId = null, inheritedProjectKey = null) {
   ensureProject(projectKey,data.projectName||'',customerId);
   run('INSERT INTO invoices(id,number,customer_id,invoice_date,due_date,status,notes,total,quotation_id,created_at,updated_at,company_id,subtotal,discount_amount,discount_rate,tax_rate,tax_amount,terms,project_key,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',invoiceId,nextNumber('invoice','INV'),customerId,date,data.dueDate || '',paid >= total ? (paid > total ? 'overpaid':'paid') : (paid > 0?'partial':'open'),String(data.notes||''),total,quotationId,stamp,stamp,companyId,totals.subtotal,totals.discountAmount,totals.discountPercent,totals.taxRate,totals.taxAmount,String(data.terms||''),projectKey,currentTenant()?.actor?.userId||'');
   for (const line of lines) {
-    run('INSERT INTO invoice_items(id,invoice_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id(),invoiceId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.itemType==='service'?line.description:'',line.discountPercent,line.discountAmount);
+    const lineId=id();run('INSERT INTO invoice_items(id,invoice_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',lineId,invoiceId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.itemType==='service'?line.description:'',line.discountPercent,line.discountAmount);invoiceLineWarranty(lineId,line,date);
     if(line.itemType==='product'){
       run('UPDATE products SET quantity=quantity-?,updated_at=? WHERE id=?',line.qty,stamp,line.product.id);
       run('INSERT INTO stock_movements VALUES (?,?,?,?,?,?,?,?,?)',id(),line.product.id,'Sale',-line.qty,line.cost,one('SELECT number FROM invoices WHERE id=?',invoiceId).number,'Invoice sale',date,stamp);
@@ -5668,14 +5682,17 @@ function updateInvoice(data, invoiceId) {
   const totals=documentTotals(lines,data),total=totals.total,stamp=now(),date=data.invoiceDate||old.invoice_date;
   ensureProject(old.project_key,data.projectName||'',customerId);
   run('UPDATE invoices SET customer_id=?,invoice_date=?,due_date=?,status=?,notes=?,total=?,updated_at=?,company_id=?,subtotal=?,discount_amount=?,discount_rate=?,tax_rate=?,tax_amount=?,terms=?,project_key=? WHERE id=?',customerId,date,String(data.dueDate||''),'open',String(data.notes||''),total,stamp,companyId,totals.subtotal,totals.discountAmount,totals.discountPercent,totals.taxRate,totals.taxAmount,String(data.terms||''),old.project_key,invoiceId);
+  const previousLines=q('SELECT id,product_id,service_id FROM invoice_items WHERE invoice_id=? ORDER BY rowid',invoiceId);
   run('DELETE FROM invoice_items WHERE invoice_id=?',invoiceId);
   for(const line of lines){
-    run('INSERT INTO invoice_items(id,invoice_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id(),invoiceId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.itemType==='service'?line.description:'',line.discountPercent,line.discountAmount);
+    const lineId=id();run('INSERT INTO invoice_items(id,invoice_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',lineId,invoiceId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.itemType==='service'?line.description:'',line.discountPercent,line.discountAmount);invoiceLineWarranty(lineId,line,date);
     if(line.itemType==='product'){
       run('UPDATE products SET quantity=quantity-?,updated_at=? WHERE id=?',line.qty,stamp,line.product.id);
       run('INSERT INTO stock_movements VALUES (?,?,?,?,?,?,?,?,?)',id(),line.product.id,'Sale',-line.qty,line.cost,old.number,'Invoice edited',date,stamp);
     }
   }
+  const nextLines=q('SELECT id,product_id,service_id FROM invoice_items WHERE invoice_id=? ORDER BY rowid',invoiceId);
+  previousLines.forEach((prev,index)=>{const next=nextLines[index];if(next&&(next.product_id||'')===(prev.product_id||'')&&(next.service_id||'')===(prev.service_id||''))run('UPDATE repair_intakes SET source_line_id=? WHERE source_line_id=?',next.id,prev.id);});
   return one('SELECT * FROM invoices WHERE id=?',invoiceId);
 }
 
@@ -5750,14 +5767,16 @@ function updateCatalog(table, data, itemId = null) {
     const name=required(data.name,'Product name'),requestedSku=String(data.sku??'').trim(),sku=requestedSku||String(previous?.sku||'').trim()||generatedProductSku(name,itemId||''),category=String(data.category||'General'),unit=String(data.unit||'each'),reorder=amount(data.reorderLevel??5,'Reorder level'),cost=amount(data.purchasePrice??0,'Purchase price'),price=amount(data.sellingPrice??0,'Selling price');
     const duplicate=one('SELECT id FROM products WHERE lower(sku)=lower(?) AND id<>? LIMIT 1',sku,itemId||'');
     if(duplicate)throw new InputError(`SKU "${sku}" is already in use.`);
-    const description=String(data.description||'');
+    const description=String(data.description||''),productWarranty=data.warrantyMonths===undefined||data.warrantyMonths===''?Number(previous?.warranty_months||0):warrantyMonthsValue(data.warrantyMonths);
     if (itemId) {
+      run('UPDATE products SET warranty_months=? WHERE id=?',productWarranty,itemId);
       run('UPDATE products SET sku=?,name=?,category=?,unit=?,reorder_level=?,purchase_price=?,selling_price=?,description=?,updated_at=? WHERE id=?',sku,name,category,unit,reorder,cost,price,description,stamp,itemId);
       if (data.quantity !== undefined && Number(data.quantity)!==previous.quantity) adjustStock(itemId,Number(data.quantity)-previous.quantity,'Stock correction','Product edit',today());
       return one('SELECT * FROM products WHERE id=?',itemId);
     }
     const initial=amount(data.quantity??0,'Opening stock'); const newId=id();
     run('INSERT INTO products(id,sku,name,category,unit,quantity,reorder_level,purchase_price,selling_price,description,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',newId,sku,name,category,unit,initial,reorder,cost,price,description,stamp,stamp);
+    run('UPDATE products SET warranty_months=? WHERE id=?',productWarranty,newId);
     if (initial>0) run('INSERT INTO stock_movements VALUES (?,?,?,?,?,?,?,?,?)',id(),newId,'Opening stock',initial,cost,'','Opening balance',today(),stamp);
     return one('SELECT * FROM products WHERE id=?',newId);
   }
@@ -5775,8 +5794,9 @@ function updateCatalog(table, data, itemId = null) {
   }
   if(table==='services'){
     const title=required(data.title,'Service title'),code=String(data.code||''),description=String(data.description||''),price=amount(data.unitPrice??0,'Service charge'),cost=amount(data.unitCost??0,'Service cost');
-    if(itemId){if(!one('SELECT id FROM services WHERE id=?',itemId))throw new InputError('Service not found.');run('UPDATE services SET code=?,title=?,description=?,unit_price=?,unit_cost=?,updated_at=? WHERE id=?',code,title,description,price,cost,stamp,itemId);return one('SELECT * FROM services WHERE id=?',itemId);}
-    const newId=id();run('INSERT INTO services(id,code,title,description,unit_price,unit_cost,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',newId,code,title,description,price,cost,stamp,stamp);return one('SELECT * FROM services WHERE id=?',newId);
+    const serviceWarranty=data.warrantyMonths===undefined||data.warrantyMonths===''?Number((itemId&&one('SELECT warranty_months FROM services WHERE id=?',itemId)?.warranty_months)||0):warrantyMonthsValue(data.warrantyMonths);
+    if(itemId){if(!one('SELECT id FROM services WHERE id=?',itemId))throw new InputError('Service not found.');run('UPDATE services SET warranty_months=? WHERE id=?',serviceWarranty,itemId);run('UPDATE services SET code=?,title=?,description=?,unit_price=?,unit_cost=?,updated_at=? WHERE id=?',code,title,description,price,cost,stamp,itemId);return one('SELECT * FROM services WHERE id=?',itemId);}
+    const newId=id();run('INSERT INTO services(id,code,title,description,unit_price,unit_cost,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',newId,code,title,description,price,cost,stamp,stamp);run('UPDATE services SET warranty_months=? WHERE id=?',serviceWarranty,newId);return one('SELECT * FROM services WHERE id=?',newId);
   }
 }
 
@@ -6167,7 +6187,7 @@ function api(method, url, body) {
   return { error: 'Not found' };
 }
 
-const mime = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon'};
+const mime = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.apk':'application/vnd.android.package-archive','.pdf':'application/pdf'};
 async function readRequestBytes(req,limit){
   const chunks=[];let length=0;
   for await(const chunk of req){length+=chunk.length;if(length<=limit)chunks.push(chunk);}
@@ -6236,6 +6256,329 @@ const platformAdmin=typeof globalThis.INVOICEY_CREATE_PLATFORM_ADMIN==='function
   const timer=automaticBackupTimers.get(companyId);if(timer)clearTimeout(timer);automaticBackupTimers.delete(companyId);
   const connection=tenantDatabases.get(companyId);if(connection){connection.close();tenantDatabases.delete(companyId);}
 }}):null;
+// ===== Packages, payment holds and the platform control console (added 2026-12-12) =====
+// Free plan = unlimited (the default for every account). Paid plan = LKR monthly subscription that the platform
+// administrator records by hand. Accounts can be reminded (skippable), put on hold (frozen), blocked, banned or
+// scheduled for deletion. Only the platform administrator can change any of this; nothing here opens company records.
+const platformBilling=(()=>{
+  const ac=accessControl;
+  ac.db.exec(`CREATE TABLE IF NOT EXISTS platform_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS platform_accounts(company_id TEXT PRIMARY KEY,account_number TEXT NOT NULL UNIQUE,plan TEXT NOT NULL DEFAULT 'free',paid_until TEXT,frozen INTEGER NOT NULL DEFAULT 0,banned INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',deletion_due_at TEXT,deletion_state TEXT,deletion_prev_enabled INTEGER NOT NULL DEFAULT 1,interface TEXT NOT NULL DEFAULT 'full',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS support_tickets(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT NOT NULL,display_name TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',subject TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',page TEXT NOT NULL DEFAULT '',unread_admin INTEGER NOT NULL DEFAULT 1,unread_user INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS support_messages(id TEXT PRIMARY KEY,ticket_id TEXT NOT NULL,sender TEXT NOT NULL,sender_name TEXT NOT NULL,body TEXT NOT NULL,image TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS idx_support_messages_ticket ON support_messages(ticket_id,created_at);
+  CREATE TABLE IF NOT EXISTS platform_payments(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,amount REAL NOT NULL,currency TEXT NOT NULL,paid_on TEXT NOT NULL,period_end TEXT NOT NULL,recorded_by TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL);`);
+  const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+  const MODULE_SETS={full:null,basic:['dashboard','customers','products','inventory','services','quotations','estimates','invoices','payments','reports','users','backup','companies','records'],senior:['dashboard','customers','products','inventory','services','invoices','payments','users','backup','companies','records']};
+  const DEFAULTS={supportEmail:'dhameera@hotmail.com',whatsapp:'',fee:350,currency:'LKR',bankName:'',bankBranch:'',bankAccountNumber:'',bankAccountHolder:'',reminderMinutes:5,payMessage:'',themeMode:'auto',themeUntil:'',themeGreeting:'',playUrl:'https://play.google.com/apps/internaltest/4701731106656293105',iosUrl:''};
+  const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
+  const colomboToday=()=>new Date(Date.now()+5.5*3600e3).toISOString().slice(0,10);
+  const readSettings=()=>{const row=ac.scalar("SELECT value FROM platform_settings WHERE key='billing'");let saved={};try{saved=row?JSON.parse(row.value):{};}catch{}return {...DEFAULTS,...saved};};
+  function cleanSettings(input,current){
+    const b=input&&typeof input==='object'?input:{},next={...current};
+    if(b.whatsapp!==undefined){let digits=String(b.whatsapp||'').replace(/\D/g,'');if(digits.length===10&&digits.startsWith('0'))digits='94'+digits.slice(1);if(digits&&(digits.length<9||digits.length>15))throw fail('Enter the WhatsApp number with its country code, for example 94771234567.');next.whatsapp=digits;}
+    if(b.fee!==undefined){const fee=Math.round(Number(b.fee)*100)/100;if(!Number.isFinite(fee)||fee<0||fee>1000000)throw fail('Enter a monthly fee between 0 and 1,000,000.');next.fee=fee;}
+    if(b.currency!==undefined){const cur=clean(b.currency,5).toUpperCase();if(!/^[A-Z]{3}$/.test(cur))throw fail('Use a three-letter currency code such as LKR.');next.currency=cur;}
+    if(b.supportEmail!==undefined){const mail=clean(b.supportEmail,120).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail))throw fail('Enter a valid email address for support messages.');next.supportEmail=mail;}
+    if(b.reminderMinutes!==undefined){const minutes=Math.floor(Number(b.reminderMinutes));if(!Number.isFinite(minutes)||minutes<1||minutes>1440)throw fail('The reminder interval must be between 1 and 1440 minutes.');next.reminderMinutes=minutes;}
+    if(b.themeMode!==undefined){const mode=String(b.themeMode||'');if(!['auto','off','christmas','newyear','avurudu','vesak'].includes(mode))throw fail('Choose a login page theme from the list.');next.themeMode=mode;}
+    if(b.themeUntil!==undefined){const d=String(b.themeUntil||'').trim();if(d&&!(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T00:00:00Z'))))throw fail('Enter the last day of the theme as a date.');next.themeUntil=d;}
+    if(b.themeGreeting!==undefined)next.themeGreeting=clean(b.themeGreeting,90);
+    for(const key of ['playUrl','iosUrl'])if(b[key]!==undefined){const v=String(b[key]||'').trim();if(v&&!/^https:\/\/[^\s<>"']{4,280}$/.test(v))throw fail('Download links must start with https://');next[key]=v;}
+    for(const [key,max] of [['bankName',80],['bankBranch',80],['bankAccountNumber',40],['bankAccountHolder',100],['payMessage',400]])if(b[key]!==undefined)next[key]=clean(b[key],max);
+    return next;
+  }
+  const newNumber=()=>'IV-'+String(100000+(crypto_randomBytes(4).readUInt32BE(0)%900000));
+  function ensure(companyId){
+    let row=ac.scalar('SELECT * FROM platform_accounts WHERE company_id=?',companyId);if(row)return row;
+    if(!ac.scalar('SELECT 1 FROM companies WHERE id=?',companyId))return null;
+    const at=ac.now();
+    for(let attempt=0;attempt<60;attempt++){try{ac.run("INSERT INTO platform_accounts(company_id,account_number,plan,created_at,updated_at) VALUES(?,?,'free',?,?)",companyId,newNumber(),at,at);break;}catch(error){if(attempt===59)throw error;}}
+    return ac.scalar('SELECT * FROM platform_accounts WHERE company_id=?',companyId);
+  }
+  const stateOf=row=>row.frozen?'frozen':row.plan!=='paid'?'free':(row.paid_until&&row.paid_until>=colomboToday()?'paid':'due');
+  function billingFor(companyId){
+    const row=ensure(companyId);if(!row)return null;const s=readSettings(),state=stateOf(row),needsPayment=state==='due'||state==='frozen'||row.plan==='paid';
+    return {accountNumber:row.account_number,interface:row.interface||'full',plan:row.plan,state,frozen:!!row.frozen,paidUntil:row.paid_until||null,reason:row.frozen?row.reason:'',amount:s.fee,currency:s.currency,reminderMinutes:s.reminderMinutes,
+      whatsapp:needsPayment||row.frozen?s.whatsapp:'',payMessage:needsPayment?s.payMessage:'',bank:needsPayment?{name:s.bankName,branch:s.bankBranch,accountNumber:s.bankAccountNumber,holder:s.bankAccountHolder}:null};
+  }
+  const isFrozen=companyId=>!!ac.scalar('SELECT frozen FROM platform_accounts WHERE company_id=?',companyId)?.frozen;
+  function listFiles(dir,suffix){try{if(!existsSync(dir))return [];return readdirSync(dir).filter(name=>name.toLowerCase().endsWith(suffix)).map(name=>({name,at:statSync(runtime_path.join(dir,name)).mtime.toISOString()})).sort((a,b)=>b.at.localeCompare(a.at));}catch{return [];}}
+  function snapshot(){
+    const settings=readSettings(),at=ac.now();
+    const companies=ac.all('SELECT * FROM companies ORDER BY created_at DESC').map(c=>{
+      const a=ensure(c.id),members=ac.all('SELECT u.username,u.display_name AS displayName,u.email,u.email_verified AS emailVerified,u.active,m.role,m.active AS membershipActive FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=? ORDER BY m.created_at',c.id).map(u=>({...u,active:!!u.active,membershipActive:!!u.membershipActive,emailVerified:!!u.emailVerified}));
+      const lastSeen=ac.scalar('SELECT max(s.last_seen) AS v FROM sessions s JOIN memberships m ON m.user_id=s.user_id WHERE m.company_id=?',c.id)?.v||null;
+      const files=listFiles(runtime_path.join(c.backup_dir,'automatic-history'),'.invoicey-backup');
+      const payments=ac.all('SELECT amount,currency,paid_on AS paidOn,period_end AS periodEnd,recorded_by AS recordedBy,note FROM platform_payments WHERE company_id=? ORDER BY created_at DESC LIMIT 12',c.id);
+      let profile={};try{profile=JSON.parse(c.profile_json)||{};}catch{}
+      const unread=ac.scalar("SELECT count(*) AS n FROM support_tickets WHERE company_id=? AND unread_admin=1",c.id).n;
+      const status=a.deletion_state?'deleting':a.banned?'banned':c.enabled?'active':'blocked';
+      return {id:c.id,name:c.name,accountNumber:a.account_number,createdAt:c.created_at,status,enabled:!!c.enabled,banned:!!a.banned,frozen:!!a.frozen,reason:a.reason,note:a.note,plan:a.plan,interface:a.interface||'full',phone:clean(profile.contactNumbers||profile.phone||'',80),contactEmail:clean(profile.email||'',120),unreadTickets:unread,billingState:stateOf(a),paidUntil:a.paid_until||null,
+        userCount:members.filter(u=>u.active&&u.membershipActive).length,userLimit:c.user_limit,modules:JSON.parse(c.modules_json),lastActiveAt:lastSeen,members,payments,
+        backups:{count:files.length,latestAt:files[0]?.at||null},deletion:a.deletion_state?{state:a.deletion_state,dueAt:a.deletion_due_at}:null};
+    });
+    const platformBackups=listFiles(runtime_path.join(ac.dataRoot,'_platform-backups'),'.sqlite');
+    const sum=pred=>companies.filter(pred).length;
+    return {settings,now:at,today:colomboToday(),companies,
+      stats:{companies:companies.length,active:sum(c=>c.status==='active'),free:sum(c=>c.plan==='free'),paid:sum(c=>c.plan==='paid'),due:sum(c=>c.billingState==='due'),frozen:sum(c=>c.frozen),blocked:sum(c=>c.status==='blocked'),banned:sum(c=>c.status==='banned'),deleting:sum(c=>c.status==='deleting'),users:companies.reduce((t,c)=>t+c.userCount,0),unreadTickets:ac.scalar("SELECT count(*) AS n FROM support_tickets WHERE unread_admin=1").n,openTickets:ac.scalar("SELECT count(*) AS n FROM support_tickets WHERE status='open'").n,
+        expectedMonthly:Math.round(sum(c=>c.plan==='paid')*settings.fee*100)/100},
+      platformBackups:{count:platformBackups.length,latestAt:platformBackups[0]?.at||null,latestName:platformBackups[0]?.name||null},
+      deletionNote:'The account is blocked the moment you schedule deletion. When the time you choose arrives (5 minutes to 48 hours), everything is erased from the server automatically: invoices, customers, stock, expense files, backups, users and support messages. This cannot be undone after the deadline, so cancel before then if you change your mind. Only the small payment record you entered is kept for your own accounts.'};
+  }
+  function confirmPassword(actor,req,password){
+    if(!ac.allowedRate(req,'platform-confirm',10))throw fail('Too many password checks. Wait 15 minutes and try again.',429);
+    const user=ac.scalar('SELECT * FROM users WHERE id=?',actor.userId);
+    if(!user||!password||!timingSafeEqual(access_control_Buffer.from(access_control_scrypt(String(password),user.password_salt),'hex'),access_control_Buffer.from(user.password_hash,'hex')))throw fail('Your administrator password is incorrect.');
+  }
+  const addMonths=(isoDate,months)=>{const d=new Date(isoDate+'T00:00:00Z'),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.toISOString().slice(0,10);};
+  function tenantConfig(c){return {id:c.id,name:c.name,profile:JSON.parse(c.profile_json),dataPath:c.data_path,backupDir:c.backup_dir,userLimit:c.user_limit,roleLimits:JSON.parse(c.role_limits_json),modules:JSON.parse(c.modules_json),enabled:!!c.enabled};}
+  function backupCompany(actor,c){
+    const config=tenantConfig(c);
+    return databaseContext.run({db:databaseForCompany(config),company:config,actor:{userId:actor.userId,username:actor.username,isSuper:true,activeCompanyId:c.id}},()=>{const current=writeAutomaticBackup(),file=retainBackup(current,'platform');return runtime_path.basename(file);});
+  }
+  function closeTenant(companyId){const timer=automaticBackupTimers.get(companyId);if(timer)clearTimeout(timer);automaticBackupTimers.delete(companyId);const connection=tenantDatabases.get(companyId);if(connection){try{connection.close();}catch{}tenantDatabases.delete(companyId);}}
+  // Permanent removal: the company's whole folder (database, backups, attachments) is erased from the server first,
+  // then every row that names the account. Nothing is kept. If the files cannot be erased the account stays blocked and the removal is retried.
+  function purge(companyId){
+    const c=ac.scalar('SELECT * FROM companies WHERE id=?',companyId);if(!c)return;
+    closeTenant(companyId);
+    const dir=runtime_path.dirname(c.data_path);
+    if(typeof globalThis.INVOICEY_REMOVE_COMPANY_FILES!=='function')throw new Error('This server cannot erase company files, so the account was not deleted.');
+    globalThis.INVOICEY_REMOVE_COMPANY_FILES(dir);
+    ac.txn(()=>{
+      const users=ac.all('SELECT user_id FROM memberships WHERE company_id=?',companyId);
+      ac.run('DELETE FROM sessions WHERE active_company_id=?',companyId);ac.run('DELETE FROM memberships WHERE company_id=?',companyId);
+      for(const {user_id:userId} of users){const other=ac.scalar('SELECT 1 AS x FROM memberships WHERE user_id=?',userId),owner=ac.scalar('SELECT is_super FROM users WHERE id=?',userId);if(other||!owner||owner.is_super)continue;ac.run('DELETE FROM sessions WHERE user_id=?',userId);ac.run('DELETE FROM auth_email_otps WHERE subject=? OR subject LIKE ?',userId,userId+':%');ac.run('DELETE FROM support_tickets WHERE user_id=?',userId);ac.run('DELETE FROM users WHERE id=?',userId);}
+      ac.run('DELETE FROM support_messages WHERE ticket_id IN (SELECT id FROM support_tickets WHERE company_id=?)',companyId);ac.run('DELETE FROM support_tickets WHERE company_id=?',companyId);
+      ac.run('DELETE FROM platform_accounts WHERE company_id=?',companyId);ac.run('DELETE FROM companies WHERE id=?',companyId);
+      ac.auditRow(null,null,'platform.company_deleted',c.name+' ('+companyId+')');
+    });
+    try{ac.db.exec('VACUUM');}catch{}
+  }
+  function processDeletions(){
+    let due=[];try{due=ac.all("SELECT company_id FROM platform_accounts WHERE deletion_due_at<=? AND (deletion_state='scheduled' OR (deletion_state='failed' AND updated_at<=?))",ac.now(),new Date(Date.now()-600e3).toISOString());}catch{return;}
+    for(const row of due){
+      try{ac.run("UPDATE platform_accounts SET deletion_state='running',updated_at=? WHERE company_id=?",ac.now(),row.company_id);purge(row.company_id);}
+      catch(error){console.error('Scheduled account deletion failed:',error.message);try{ac.run("UPDATE platform_accounts SET deletion_state='failed',reason=?,updated_at=? WHERE company_id=?",clean(error.message,300),ac.now(),row.company_id);}catch{}}
+    }
+  }
+  function act(actor,req,companyId,body){
+    const c=ac.scalar('SELECT * FROM companies WHERE id=?',companyId);if(!c)throw fail('Company not found.',404);
+    const a=ensure(companyId),action=String(body.action||''),at=ac.now(),audit=(name,detail='')=>ac.auditRow(actor,companyId,'platform.'+name,detail);
+    if(a.deletion_state&&!['cancel-delete','note'].includes(action))throw fail('This account is scheduled for deletion. Cancel the deletion first.',409);
+    const update=(set,...args)=>ac.run('UPDATE platform_accounts SET '+set+',updated_at=? WHERE company_id=?',...args,at,companyId);
+    const dropSessions=()=>ac.run('DELETE FROM sessions WHERE active_company_id=?',companyId);
+    switch(action){
+      case 'set-plan':{const plan=String(body.plan||'');if(!['free','paid'].includes(plan))throw fail('Choose the Free or Paid package.');update('plan=?',plan);audit('plan',plan);return {message:plan==='paid'?'Paid package selected. This account will now see the payment reminder until you record a payment.':'Free package selected. The account is unlimited with no payment reminders.'};}
+      case 'mark-paid':{
+        if(a.plan!=='paid')throw fail('Select the Paid package first.');
+        const months=Math.floor(Number(body.months||1));if(!Number.isFinite(months)||months<1||months>24)throw fail('Choose between 1 and 24 months.');
+        const settings=readSettings(),amount=body.amount===undefined||body.amount===''?Math.round(settings.fee*months*100)/100:Math.round(Number(body.amount)*100)/100;if(!Number.isFinite(amount)||amount<0||amount>10000000)throw fail('Enter a valid amount.');
+        const base=a.paid_until&&a.paid_until>colomboToday()?a.paid_until:colomboToday(),periodEnd=addMonths(base,months);
+        ac.txn(()=>{update('paid_until=?,frozen=0,reason=?',periodEnd,'');ac.run('INSERT INTO platform_payments(id,company_id,amount,currency,paid_on,period_end,recorded_by,note,created_at) VALUES(?,?,?,?,?,?,?,?,?)',randomUUID(),companyId,amount,settings.currency,colomboToday(),periodEnd,actor.username,clean(body.note,200),at);audit('payment',amount+' '+settings.currency+' until '+periodEnd);});
+        return {message:'Payment recorded. Access is approved until '+periodEnd+'.'};}
+      case 'set-interface':{const mode=String(body.interface||'');if(!(mode in MODULE_SETS))throw fail('Choose the Full, Basic or Senior interface.');const allowed=MODULE_SETS[mode],current=JSON.parse(c.modules_json),modules={};for(const key of Object.keys(current))modules[key]=allowed?allowed.includes(key):true;ac.txn(()=>{update('interface=?',mode);ac.run('UPDATE companies SET modules_json=?,updated_at=? WHERE id=?',JSON.stringify(modules),at,companyId);audit('interface',mode);});return {message:'Interface set to '+mode+'. Users see it the next time the page loads.'};}
+      case 'freeze':{const reason=clean(body.reason,300);update('frozen=1,reason=?',reason);audit('freeze',reason);return {message:'Account frozen. Its users now see your payment message and cannot work until you approve it.'};}
+      case 'unfreeze':{update('frozen=0,reason=?','');audit('unfreeze');return {message:'Account approved. Its users can work again.'};}
+      case 'block':{ac.run('UPDATE companies SET enabled=0,updated_at=? WHERE id=?',at,companyId);dropSessions();audit('block');return {message:'Account blocked. Its users were signed out and cannot sign in.'};}
+      case 'unblock':{if(a.banned)throw fail('This account is banned. Remove the ban first.');ac.run('UPDATE companies SET enabled=1,updated_at=? WHERE id=?',at,companyId);audit('unblock');return {message:'Account unblocked.'};}
+      case 'ban':{confirmPassword(actor,req,body.password);ac.txn(()=>{update('banned=1,reason=?',clean(body.reason,300));ac.run('UPDATE companies SET enabled=0,updated_at=? WHERE id=?',at,companyId);dropSessions();audit('ban',clean(body.reason,300));});return {message:'Account banned. Its users were signed out.'};}
+      case 'unban':{confirmPassword(actor,req,body.password);ac.txn(()=>{update('banned=0,reason=?','');ac.run('UPDATE companies SET enabled=1,updated_at=? WHERE id=?',at,companyId);audit('unban');});return {message:'Ban removed. The account is active again.'};}
+      case 'note':{update('note=?',clean(body.note,500));audit('note');return {message:'Note saved.'};}
+      case 'set-limits':{
+        const limit=Math.floor(Number(body.userLimit));if(!Number.isFinite(limit)||limit<1||limit>500)throw fail('Maximum users must be between 1 and 500.');
+        const current=JSON.parse(c.modules_json),modules={...current};if(body.modules&&typeof body.modules==='object')for(const key of Object.keys(current))if(body.modules[key]!==undefined)modules[key]=!!body.modules[key];
+        ac.run('UPDATE companies SET user_limit=?,modules_json=?,updated_at=? WHERE id=?',limit,JSON.stringify(modules),at,companyId);audit('limits',String(limit));return {message:'Limits saved.'};}
+      case 'backup':{const name=backupCompany(actor,c);audit('backup',name);return {message:'Backup created: '+name+'. It is stored privately on the server.'};}
+      case 'schedule-delete':{
+        confirmPassword(actor,req,body.password);
+        if(String(body.confirmName||'')!==c.name)throw fail('Type the exact company name to confirm.');
+        const delays={'5m':5,'10m':10,'20m':20,'1h':60,'6h':360,'12h':720,'24h':1440,'48h':2880},custom=body.minutes!==undefined&&body.minutes!==''?Math.floor(Number(body.minutes)):null,minutes=custom??delays[String(body.delay||'48h')];if(!Number.isFinite(minutes)||minutes<5||minutes>2880)throw fail('Choose a deletion time between 5 minutes and 48 hours.');const delay=minutes*60e3;
+        const due=new Date(Date.now()+delay).toISOString();
+        ac.txn(()=>{ac.run("UPDATE platform_accounts SET deletion_state='scheduled',deletion_due_at=?,deletion_prev_enabled=?,updated_at=? WHERE company_id=?",due,c.enabled?1:0,at,companyId);ac.run('UPDATE companies SET enabled=0,updated_at=? WHERE id=?',at,companyId);dropSessions();audit('delete_scheduled',due);});
+        return {message:'Deletion scheduled. The account is blocked now and will be removed after the deadline unless you cancel.'};}
+      case 'cancel-delete':{
+        confirmPassword(actor,req,body.password);
+        if(!['scheduled','failed'].includes(a.deletion_state||''))throw fail('Deletion has already started and cannot be cancelled.',409);
+        ac.txn(()=>{ac.run('UPDATE platform_accounts SET deletion_state=NULL,deletion_due_at=NULL,reason=?,updated_at=? WHERE company_id=?','',at,companyId);ac.run('UPDATE companies SET enabled=?,updated_at=? WHERE id=?',a.banned?0:a.deletion_prev_enabled,at,companyId);audit('delete_cancelled');});
+        return {message:'Deletion cancelled.'};}
+      default:throw fail('That action is not available.');
+    }
+  }
+  function backupPlatform(actor){
+    const dir=runtime_path.join(ac.dataRoot,'_platform-backups');mkdirSync(dir,{recursive:true});
+    const file=runtime_path.join(dir,'platform-accounts-'+new Date().toISOString().replace(/[:.]/g,'-')+'.sqlite');
+    ac.db.exec("PRAGMA wal_checkpoint(FULL)");ac.db.exec("VACUUM INTO '"+String(file).replaceAll("'","''")+"'");
+    ac.auditRow(actor,null,'platform.backup',runtime_path.basename(file));
+    const kept=listFiles(dir,'.sqlite');for(const old of kept.slice(30))try{unlinkSync(runtime_path.join(dir,old.name));}catch{}
+    return runtime_path.basename(file);
+  }
+  for(const row of ac.all('SELECT id FROM companies'))try{ensure(row.id);}catch(error){console.error('Account number could not be assigned:',error.message);}
+  setTimeout(processDeletions,5000).unref?.();setInterval(processDeletions,30000).unref?.();
+  function resolveTheme(preview){
+    const s=readSettings(),today=colomboToday(),month=Number(today.slice(5,7)),day=Number(today.slice(8,10)),year=Number(today.slice(0,4));
+    let theme='none';
+    if(s.themeMode==='auto'){if(month===12&&day<=26)theme='christmas';else if((month===12&&day>=27)||(month===1&&day<=7))theme='newyear';else if(month===4&&day>=8&&day<=20)theme='avurudu';}
+    else if(s.themeMode!=='off'&&(!s.themeUntil||today<=s.themeUntil))theme=s.themeMode;
+    return {name:theme,year:month===12?year+1:year,greeting:theme==='none'?'':s.themeGreeting};
+  }
+  const publicSite=()=>{const s=readSettings();return {theme:resolveTheme(),links:{play:s.playUrl||'',ios:s.iosUrl||''}};};
+  // Backup completeness: the company database copy also carries a team list (no passwords), so a deleted account's staff can be recreated.
+  globalThis.INVOICEY_BACKUP_HOOKS={
+    addTeam(targetPath,companyId){
+      if(!companyId)return;
+      const rows=ac.all('SELECT u.id AS user_id,u.username,u.display_name,u.email,m.role,m.active,m.permissions_json FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=? AND u.is_super=0',companyId);
+      const target=new DatabaseSync(targetPath);
+      try{
+        target.exec('CREATE TABLE IF NOT EXISTS backup_team(username TEXT,display_name TEXT,email TEXT,role TEXT,active INTEGER,permissions_json TEXT,user_id TEXT)');
+        const insert=target.prepare('INSERT INTO backup_team(username,display_name,email,role,active,permissions_json,user_id) VALUES(?,?,?,?,?,?,?)');
+        for(const r of rows)insert.run(r.username,r.display_name,r.email,r.role,r.active,r.permissions_json,r.user_id);
+      }finally{target.close();}
+    },
+    restoreTeam(companyId,rows){
+      const c=ac.scalar('SELECT * FROM companies WHERE id=?',companyId);if(!c)return null;
+      const out={created:0,skipped:0,names:[],ids:{}},roles=['company_admin','accountant','salesperson','storekeeper','manager','custom'];
+      let roleLimits={};try{roleLimits=JSON.parse(c.role_limits_json)||{};}catch{}
+      for(const r of rows.slice(0,200)){
+        const username=String(r.username||'').trim().toLowerCase(),email=String(r.email||'').trim().toLowerCase(),role=roles.includes(r.role)?r.role:'custom';
+        if(!/^[a-z0-9._-]{3,40}$/.test(username)||username===ADMIN_ACCESS_USERNAME||email===ADMIN_ACCESS_EMAIL||!validEmail(email)){out.skipped++;continue;}
+        const member=sql=>value=>ac.scalar('SELECT u.id FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.company_id=? AND '+sql,companyId,value)?.id;
+        const known=member('lower(u.email)=?')(email)||member('lower(u.username)=?')(username);
+        if(known){if(r.user_id)out.ids[r.user_id]=known;out.skipped++;continue;}
+        if(ac.scalar('SELECT 1 AS x FROM users WHERE lower(username)=? OR lower(email)=?',username,email)){out.skipped++;continue;}
+        if(ac.scalar('SELECT count(*) AS n FROM memberships WHERE company_id=? AND active=1',companyId).n>=c.user_limit){out.skipped++;continue;}
+        if(ac.scalar('SELECT count(*) AS n FROM memberships WHERE company_id=? AND role=? AND active=1',companyId,role).n>=(roleLimits[role]??c.user_limit)){out.skipped++;continue;}
+        let perms=null;try{perms=JSON.parse(r.permissions_json);}catch{}
+        if(!perms||typeof perms!=='object'||Array.isArray(perms))perms=role==='custom'?emptyPermissions():rolePermissions(role);
+        const id=randomUUID(),salt=crypto_randomBytes(16).toString('hex'),rec=inertRecovery(),at=ac.now();
+        ac.txn(()=>{
+          ac.run('INSERT INTO users(id,username,display_name,password_salt,password_hash,recovery_salt,recovery_hash,active,is_super,created_at,updated_at,email,email_verified) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',id,username,String(r.display_name||username).slice(0,120),salt,access_control_scrypt(crypto_randomBytes(24).toString('hex'),salt),rec.salt,rec.hash,1,0,at,at,email,1);
+          ac.run('INSERT INTO memberships VALUES(?,?,?,?,?,?,?)',companyId,id,role,r.active===0?0:1,JSON.stringify(perms),at,at);
+          ac.auditRow(null,companyId,'user.restored_from_backup',username);
+        });
+        out.created++;out.names.push(username);if(r.user_id)out.ids[r.user_id]=id;
+      }
+      return out;
+    }
+  };
+  return {publicSite,resolveTheme,ensure,billingFor,isFrozen,snapshot,readSettings,cleanSettings,act,backupPlatform,fail,clean,colomboToday,
+    saveSettings(actor,input){const next=cleanSettings(input,readSettings());ac.run("INSERT INTO platform_settings(key,value) VALUES('billing',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify(next));ac.auditRow(actor,null,'platform.settings','Billing and contact settings updated');return next;}};
+})();
+// ----- Support messages: clients report problems (with an optional screenshot); the administrator is emailed and can reply -----
+const platformSupport=(()=>{
+  const ac=accessControl,B=platformBilling,fail=B.fail,clean=B.clean;
+  const cleanText=(value,max)=>String(value??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/g,' ').trim().slice(0,max);
+  const cleanImage=value=>{const image=String(value||'');if(!image)return '';if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(image))throw fail('Attach a PNG, JPG or WebP screenshot.');if(image.length>2_000_000)throw fail('That screenshot is too large. Try a smaller one (under 1.4 MB).');return image;};
+  const escapeHtml=value=>String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  async function mail(message){
+    if(typeof globalThis.INVOICEY_SEND_MAIL!=='function')return false;
+    try{await globalThis.INVOICEY_SEND_MAIL(message);return true;}catch(error){console.error('Support email could not be sent:',error.message);return false;}
+  }
+  function attachment(image,name){const m=/^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(image||'');return m?[{filename:name+(m[1]==='image/png'?'.png':m[1]==='image/webp'?'.webp':'.jpg'),content:m[2],encoding:'base64',contentType:m[1]}]:[];}
+  function summary(t){return {id:t.id,subject:t.subject,status:t.status,page:t.page,phone:t.phone,createdAt:t.created_at,updatedAt:t.updated_at};}
+  const messagesOf=id=>ac.all('SELECT id,sender,sender_name AS senderName,body,image,created_at AS createdAt FROM support_messages WHERE ticket_id=? ORDER BY created_at,rowid',id).map(m=>({...m,hasImage:!!m.image}));
+  const actorTicket=(actor,id)=>{const t=ac.scalar('SELECT * FROM support_tickets WHERE id=? AND company_id=? AND user_id=?',id,actor.activeCompanyId,actor.userId);if(!t)throw fail('Message not found.',404);return t;};
+  const limit=(req,key,max)=>{if(!ac.allowedRate(req,key,max))throw fail('You have sent many messages. Please wait a little before sending another.',429);};
+  async function notifyAdmin(ticket,message,company,isReply){
+    const settings=B.readSettings(),to=settings.supportEmail;if(!to)return;
+    const lines=[(isReply?'New reply from ':'New message from ')+ticket.display_name+' ('+ticket.username+')','Company: '+company.name,'Account number: '+(B.ensure(company.id)?.account_number||''),'Phone: '+(ticket.phone||'not given'),'Email: '+(ticket.email||'not given'),'Page: '+(ticket.page||'-'),'','Subject: '+ticket.subject,'',message.body,'',message.image?'A screenshot is attached.':'','Reply from Administrator Control Panel → Support messages.'];
+    const html='<p><strong>'+escapeHtml((isReply?'New reply from ':'New message from ')+ticket.display_name)+'</strong> ('+escapeHtml(ticket.username)+')</p><p>Company: '+escapeHtml(company.name)+'<br>Account number: '+escapeHtml(B.ensure(company.id)?.account_number||'')+'<br>Phone: '+escapeHtml(ticket.phone||'not given')+'<br>Email: '+escapeHtml(ticket.email||'not given')+'<br>Page: '+escapeHtml(ticket.page||'-')+'</p><p><strong>'+escapeHtml(ticket.subject)+'</strong></p><p style="white-space:pre-wrap">'+escapeHtml(message.body)+'</p>'+(message.image?'<p>A screenshot is attached.</p>':'')+'<p>Reply from Administrator Control Panel → Support messages.</p>';
+    await mail({to,subject:'[itsme invoicey] '+ticket.subject.slice(0,80)+' — '+company.name,text:lines.join('\n'),html,replyTo:ticket.email||undefined,attachments:attachment(message.image,'screenshot')});
+  }
+  function addMessage(ticketId,sender,senderName,body,image){
+    const id=randomUUID(),at=ac.now();ac.run('INSERT INTO support_messages(id,ticket_id,sender,sender_name,body,image,created_at) VALUES(?,?,?,?,?,?,?)',id,ticketId,sender,senderName,body,image,at);return {id,body,image,createdAt:at};
+  }
+  async function create(actor,req,body){
+    limit(req,'support-create:'+actor.userId,8);
+    const message=cleanText(body.message,4000);if(message.length<3)throw fail('Write a few words about the problem.');
+    const company=ac.scalar('SELECT * FROM companies WHERE id=?',actor.activeCompanyId);if(!company)throw fail('Company not found.',404);
+    const user=ac.scalar('SELECT username,display_name,email FROM users WHERE id=?',actor.userId);
+    let profile={};try{profile=JSON.parse(company.profile_json)||{};}catch{}
+    const phone=clean(body.phone||profile.contactNumbers||'',40),subject=clean(body.subject,120)||clean(message,70),image=cleanImage(body.screenshot),page=clean(body.page,160),id=randomUUID(),at=ac.now();
+    ac.txn(()=>{ac.run('INSERT INTO support_tickets(id,company_id,user_id,username,display_name,phone,email,subject,status,page,unread_admin,unread_user,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,0,?,?)',id,company.id,actor.userId,user.username,user.display_name,phone,user.email||'',subject,'open',page,at,at);addMessage(id,'user',user.display_name,message,image);ac.auditRow(actor,company.id,'support.created',subject);});
+    const ticket=ac.scalar('SELECT * FROM support_tickets WHERE id=?',id);
+    const emailed=await (async()=>{await notifyAdmin(ticket,{body:message,image},company,false);return true;})().catch(()=>false);
+    return {id,emailed};
+  }
+  async function userReply(actor,req,ticketId,body){
+    limit(req,'support-reply:'+actor.userId,30);
+    const ticket=actorTicket(actor,ticketId),message=cleanText(body.message,4000),image=cleanImage(body.screenshot);if(message.length<1&&!image)throw fail('Write your message first.');
+    const company=ac.scalar('SELECT * FROM companies WHERE id=?',actor.activeCompanyId),name=ac.scalar('SELECT display_name FROM users WHERE id=?',actor.userId).display_name;
+    ac.txn(()=>{addMessage(ticketId,'user',name,message||'(screenshot)',image);ac.run("UPDATE support_tickets SET status='open',unread_admin=1,updated_at=? WHERE id=?",ac.now(),ticketId);});
+    await notifyAdmin(ticket,{body:message||'(screenshot)',image},company,true).catch(()=>{});
+    return {success:true};
+  }
+  async function adminReply(actor,ticketId,body){
+    const ticket=ac.scalar('SELECT * FROM support_tickets WHERE id=?',ticketId);if(!ticket)throw fail('Message not found.',404);
+    const message=cleanText(body.message,4000);if(!message)throw fail('Write your reply first.');
+    ac.txn(()=>{addMessage(ticketId,'admin','Support',message,'');ac.run('UPDATE support_tickets SET unread_user=1,unread_admin=0,updated_at=? WHERE id=?',ac.now(),ticketId);ac.auditRow(actor,ticket.company_id,'support.replied',ticket.subject);});
+    if(ticket.email)await mail({to:ticket.email,subject:'Reply to your itsme invoicey message: '+ticket.subject.slice(0,80),text:'Hello '+ticket.display_name+',\n\n'+message+'\n\nOpen itsme invoicey and tap Help → Messages to reply.',html:'<p>Hello '+escapeHtml(ticket.display_name)+',</p><p style="white-space:pre-wrap">'+escapeHtml(message)+'</p><p>Open itsme invoicey and tap Help → Messages to reply.</p>'}).catch(()=>{});
+    return {success:true};
+  }
+  function route(actor,req,url,body,m,p){
+    // returns a promise/body or undefined
+    if(!actor)throw Object.assign(new Error('Sign in to continue.'),{status:401});
+    if(p.startsWith('/api/admin/platform/tickets')){
+      ac.requireSuper(actor);
+      const detail=p.match(/^\/api\/admin\/platform\/tickets\/([^/]+)$/),action=p.match(/^\/api\/admin\/platform\/tickets\/([^/]+)\/(reply|status)$/);
+      if(m==='GET'&&p==='/api/admin/platform/tickets')return {tickets:ac.all('SELECT t.*,c.name AS company_name FROM support_tickets t LEFT JOIN companies c ON c.id=t.company_id ORDER BY t.unread_admin DESC,t.updated_at DESC LIMIT 300').map(t=>({...summary(t),companyId:t.company_id,companyName:t.company_name||'(deleted account)',username:t.username,displayName:t.display_name,email:t.email,unread:!!t.unread_admin}))};
+      if(m==='GET'&&detail){const t=ac.scalar('SELECT t.*,c.name AS company_name FROM support_tickets t LEFT JOIN companies c ON c.id=t.company_id WHERE t.id=?',detail[1]);if(!t)throw fail('Message not found.',404);ac.run('UPDATE support_tickets SET unread_admin=0 WHERE id=?',t.id);return {...summary(t),companyName:t.company_name,username:t.username,displayName:t.display_name,email:t.email,messages:messagesOf(t.id)};}
+      if(m==='POST'&&action&&action[2]==='reply')return adminReply(actor,action[1],body||{});
+      if(m==='POST'&&action&&action[2]==='status'){const status=['open','closed'].includes(body?.status)?body.status:null;if(!status)throw fail('Choose open or closed.');ac.run('UPDATE support_tickets SET status=?,updated_at=? WHERE id=?',status,ac.now(),action[1]);return {success:true};}
+      throw fail('Not found.',404);
+    }
+    if(actor.isSuper||!actor.activeCompanyId)throw fail('Open a company account to send a message.',403);
+    const detail=p.match(/^\/api\/support\/tickets\/([^/]+)$/),reply=p.match(/^\/api\/support\/tickets\/([^/]+)\/messages$/);
+    if(m==='GET'&&p==='/api/support/tickets')return {tickets:ac.all('SELECT * FROM support_tickets WHERE company_id=? AND user_id=? ORDER BY updated_at DESC LIMIT 100',actor.activeCompanyId,actor.userId).map(t=>({...summary(t),unread:!!t.unread_user}))};
+    if(m==='POST'&&p==='/api/support/tickets')return create(actor,req,body||{});
+    if(m==='GET'&&detail){const t=actorTicket(actor,detail[1]);ac.run('UPDATE support_tickets SET unread_user=0 WHERE id=?',t.id);return {...summary(t),messages:messagesOf(t.id)};}
+    if(m==='POST'&&reply)return userReply(actor,req,reply[1],body||{});
+    throw fail('Not found.',404);
+  }
+  return {route};
+})();
+{
+  const previousHandle=accessControl.handleApi.bind(accessControl);
+  accessControl.handleApi=async function(req,url,body){
+    const p=url.pathname,m=req.method;
+    const json=payload=>({body:payload});
+    if(p==='/api/admin/platform'||p.startsWith('/api/admin/platform/')){
+      const actor=accessControl.authenticate(req);if(!actor)throw Object.assign(new Error('Sign in to continue.'),{status:401});
+      accessControl.requireSuper(actor);
+      if(p.startsWith('/api/admin/platform/tickets'))return json(await platformSupport.route(actor,req,url,body,m,p));
+      if(m==='GET'&&p==='/api/admin/platform')return json(platformBilling.snapshot());
+      if(m==='PUT'&&p==='/api/admin/platform/settings'){platformBilling.saveSettings(actor,body);return json(platformBilling.snapshot());}
+      if(m==='POST'&&p==='/api/admin/platform/backup')return json({success:true,fileName:platformBilling.backupPlatform(actor)});
+      const match=p.match(/^\/api\/admin\/platform\/companies\/([^/]+)\/action$/);
+      if(m==='POST'&&match)return json({success:true,...platformBilling.act(actor,req,decodeURIComponent(match[1]),body&&typeof body==='object'?body:{})});
+      throw Object.assign(new Error('Not found.'),{status:404});
+    }
+    if(m==='GET'&&p==='/api/public/site')return json(platformBilling.publicSite());
+    if(p==='/api/support/tickets'||p.startsWith('/api/support/tickets/')){return json(await platformSupport.route(accessControl.authenticate(req),req,url,body,m,p));}
+    if(m==='GET'&&p==='/api/billing/status'){
+      const actor=accessControl.authenticate(req);if(!actor)throw Object.assign(new Error('Sign in to continue.'),{status:401});
+      if(actor.isSuper||!actor.activeCompanyId)return json({plan:'free',state:'free',frozen:false,platformAdmin:!!actor.isSuper});
+      return json({...(platformBilling.billingFor(actor.activeCompanyId)||{plan:'free',state:'free',frozen:false}),platformAdmin:false});
+    }
+    const result=await previousHandle(req,url,body);
+    if(result){
+      if(m==='GET'&&p==='/api/auth/status'&&result.body?.authenticated&&!result.body.user?.isSuper){
+        try{const actor=accessControl.authenticate(req);if(actor?.activeCompanyId)result.body.billing=platformBilling.billingFor(actor.activeCompanyId);}catch{}
+      }
+      return result;
+    }
+    if(p.startsWith('/api/')&&!p.startsWith('/api/auth/')&&!p.startsWith('/api/billing/')&&!p.startsWith('/api/support/')){
+      const actor=accessControl.authenticate(req);
+      if(actor&&!actor.isSuper&&actor.activeCompanyId&&platformBilling.isFrozen(actor.activeCompanyId)){
+        const info=platformBilling.billingFor(actor.activeCompanyId);
+        throw Object.assign(new Error('This account is on hold until your subscription payment is approved. Message the administrator on WhatsApp'+(info?.whatsapp?' (+'+info.whatsapp+')':'')+' with your account number '+(info?.accountNumber||'')+'.'),{status:402});
+      }
+    }
+    return null;
+  };
+}
+
 const hostedCorsOrigins=String(process.env.INVOICEY_CORS_ORIGIN||'').split(',').map(value=>value.trim()).filter(Boolean);
 const applyHostedCors=(req,res)=>{
   if(process.env.INVOICEY_HOSTED!=='1')return false;
@@ -6295,7 +6638,8 @@ const server=http.createServer(async(req,res)=>{
         writeFileSync(uploadPath,body,{flag:'wx'});
         try{
           archiveCurrentBackup();
-          const result=restoreCompanySnapshot(uploadPath);
+          const result=restoreCompanySnapshot(uploadPath,{foreign:true});
+          try{retainBackup(uploadPath,'restored-from-file');writeAutomaticBackup();result.backup=backupStatus();}catch(error){console.error('The restored backup could not be kept in history:',error.message);}
           accessControl.auditRow(actor,company.id,'backup.restored_from_device',originalName);
           res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(result));
         } finally {try{unlinkSync(uploadPath);}catch{}}
@@ -6319,10 +6663,12 @@ const server=http.createServer(async(req,res)=>{
     } catch(error) {const status=error.status|| (error instanceof InputError?400:500);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify({error:status>=500?(error.publicMessage||'The server could not complete this request.'):error.message||'Something went wrong.'}));if(status>=500)console.error(error);}
     return;
   }
-  const requested=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
+  const publicRoutes={'/':'/index.html','/privacy-policy':'/privacy-policy.html','/terms-of-service':'/terms-of-service.html','/delete-account':'/delete-account.html','/guide':'/guide.html','/download':'/download.html','/invoice-software':'/invoice-software.html','/how-to-make-an-invoice':'/how-to-make-an-invoice.html','/how-to-make-a-quotation':'/how-to-make-a-quotation.html','/how-to-make-a-proforma-invoice':'/how-to-make-a-proforma-invoice.html','/inventory-management-system':'/inventory-management-system.html','/customer-database-software':'/customer-database-software.html'};
+  const requested=decodeURIComponent(publicRoutes[url.pathname]||url.pathname);
   const file=runtime_path.resolve(ROOT,'public',`.${requested}`);
   if(!file.startsWith(runtime_path.resolve(ROOT,'public')+runtime_path.sep)&&file!==runtime_path.resolve(ROOT,'public','index.html')){res.writeHead(403);res.end('Forbidden');return;}
   if(existsSync(file)&&!statSync(file).isFile()){res.writeHead(404);res.end('Not found');return;}
+  if(!existsSync(file)&&/\.[a-z0-9]{2,5}$/i.test(url.pathname)){res.writeHead(404,{'content-type':'text/plain; charset=utf-8'});res.end('Not found');return;}
   const target=existsSync(file)?file:runtime_path.join(ROOT,'public','index.html');
   const extension=runtime_path.extname(target).toLowerCase(),cacheControl=extension==='.html'?'no-cache':'public, max-age=300, stale-while-revalidate=60';
   res.writeHead(200,{'content-type':mime[extension]||'application/octet-stream','cache-control':cacheControl});const stream=createReadStream(target);stream.on?.('error',()=>res.end());try{stream.pipe(res)}catch{res.end()}
@@ -6446,14 +6792,22 @@ function lcProjectFacts(key,ledger){
   const invoices=q('SELECT * FROM invoices WHERE project_key=? ORDER BY id',key);let revenue=0,cost=0,missing=0;const evidence=[];
   for(const invoice of invoices){const stats=profitInvoiceStats(invoice),paid=Number(one('SELECT COALESCE(SUM(amount),0) AS amount FROM payments WHERE invoice_id=?',invoice.id).amount);revenue+=lcCents(stats.sales);cost+=lcCents(stats.directCost);missing+=stats.missing;evidence.push({id:invoice.id,total:lcCents(invoice.total),revenue:lcCents(stats.sales),cost:lcCents(stats.directCost),missing:stats.missing,paid:lcCents(paid)});}
   let expenses=0;const expenseEvidence=[];
-  for(const expense of q('SELECT * FROM expenses ORDER BY id')){const saved=storedExpenseAllocations(expense);let value=0;if(saved.length)value=saved.filter(row=>row.project_key===key).reduce((sum,row)=>sum+lcCents(row.amount),0);else{const keys=[...new Set([...storedExpenseInvoices(expense).map(invoiceId=>one('SELECT project_key FROM invoices WHERE id=?',invoiceId)?.project_key),...invoiceyExpenseProformaIds(expense.id).map(quoteId=>one('SELECT project_key FROM quotations WHERE id=?',quoteId)?.project_key)].filter(Boolean))];const index=keys.indexOf(key),total=lcCents(expense.amount);if(index>=0)value=Math.floor(total/keys.length)+(index<total%keys.length?1:0);}if(value){expenses+=value;expenseEvidence.push({id:expense.id,amount:value});}}
+  for(const info of lcExpenseInfo()){const expense=info.expense,saved=info.saved;let value=0;if(saved.length)value=saved.filter(row=>row.project_key===key).reduce((sum,row)=>sum+lcCents(row.amount),0);else{const keys=info.keys();const index=keys.indexOf(key),total=lcCents(expense.amount);if(index>=0)value=Math.floor(total/keys.length)+(index<total%keys.length?1:0);}if(value){expenses+=value;expenseEvidence.push({id:expense.id,amount:value});}}
   const profit=revenue-cost-expenses,config=ledger.charges[key]||{mode:'percentage',value:projectCompanyShare(key)},positive=Math.max(0,profit),company=Math.min(positive,config.mode==='fixed'?lcCents(config.value):Math.round(positive*Number(config.value)/100));
   return {kind:'project',key,title:project.title||key,invoices:evidence,revenue,cost,expenses,profit,company,distributable:positive-company,missing,fullyPaid:invoices.length>0&&evidence.every(row=>row.paid>=row.total),signature:JSON.stringify({invoices:evidence.map(({paid,...rest})=>rest),expenseEvidence,config})};
 }
 function lcFacts(kind,key,ledger){if(kind==='project')return lcProjectFacts(key,ledger);const income=ledger.incomes.find(row=>row.id===key&&!row.voidedAt);if(!income)throw new InputError('Income record not found.');return {kind:'income',key,title:income.reference,revenue:income.amount,cost:income.cost,expenses:0,profit:income.amount-income.cost,company:Math.max(0,income.amount-income.cost),distributable:0,missing:0,fullyPaid:true,invoices:[],signature:JSON.stringify(income)};}
 function lcValid(confirmation,ledger){try{const facts=lcFacts(confirmation.kind,confirmation.key,ledger);return facts.fullyPaid&&!facts.missing&&facts.signature===confirmation.signature&&confirmation.payments.every(saved=>(facts.invoices.find(row=>row.id===saved.id)?.paid??-1)>=saved.paid);}catch{return false;}}
 function lcReconcile(ledger){for(const entry of ledger.recoveries.filter(row=>!row.reversedAt)){const confirmation=ledger.confirmations.find(row=>row.id===entry.confirmationId);if(!confirmation||!lcValid(confirmation,ledger)){entry.reversedAt=now();entry.reversalReason='Source profit, cost or payment changed; confirm again before recovery.';lcAudit(ledger,'recovery.reversed',entry.id);}}}
-function lcView(ledger){const active=ledger.recoveries.filter(row=>!row.reversedAt&&lcValid(ledger.confirmations.find(item=>item.id===row.confirmationId)||{},ledger));const losses=ledger.losses.map(loss=>({...loss,recovered:active.filter(row=>row.lossId===loss.id).reduce((sum,row)=>sum+row.amount,0)})).map(loss=>({...loss,outstanding:loss.amount-loss.recovered}));const sources=[...q('SELECT project_key FROM projects').map(row=>lcProjectFacts(row.project_key,ledger)),...ledger.incomes.filter(row=>!row.voidedAt).map(row=>lcFacts('income',row.id,ledger))].map(source=>{const recoveries=active.filter(row=>row.kind===source.kind&&row.key===source.key),fromCompany=recoveries.filter(row=>row.source==='company').reduce((sum,row)=>sum+row.amount,0),fromDistribution=recoveries.filter(row=>row.source==='distributable').reduce((sum,row)=>sum+row.amount,0);return {...source,confirmation:ledger.confirmations.find(row=>row.kind===source.kind&&row.key===source.key&&lcValid(row,ledger))?.id||'',fromCompany,fromDistribution,companyAvailable:Math.max(0,source.company-fromCompany),distributionAvailable:Math.max(0,source.distributable-fromDistribution)};});return {policy:ledger.policy,losses,recoveries:ledger.recoveries,audit:ledger.audit,charges:ledger.charges,sources,totals:{losses:losses.reduce((sum,row)=>sum+row.amount,0),recovered:active.reduce((sum,row)=>sum+row.amount,0),outstanding:losses.reduce((sum,row)=>sum+row.outstanding,0),companyCharges:sources.reduce((sum,row)=>sum+row.company,0),companyAvailable:sources.reduce((sum,row)=>sum+row.companyAvailable,0)},canManage:(()=>{try{lcAdmin();return true;}catch{return false;}})()};}
+// While one loss-coverage view is being built, the expense analysis is done once and reused for every project.
+let lcMemo=null;
+function lcExpenseInfo(){
+  const build=()=>q('SELECT * FROM expenses ORDER BY id').map(expense=>{const saved=storedExpenseAllocations(expense);let keys=null;return {expense,saved,keys:()=>keys||(keys=[...new Set([...storedExpenseInvoices(expense).map(invoiceId=>one('SELECT project_key FROM invoices WHERE id=?',invoiceId)?.project_key),...invoiceyExpenseProformaIds(expense.id).map(quoteId=>one('SELECT project_key FROM quotations WHERE id=?',quoteId)?.project_key)].filter(Boolean))])};});
+  if(!lcMemo)return build();
+  return lcMemo.expenses||(lcMemo.expenses=build());
+}
+function lcView(ledger){const previous=lcMemo;lcMemo={};try{return lcViewCompute(ledger);}finally{lcMemo=previous;}}
+function lcViewCompute(ledger){const active=ledger.recoveries.filter(row=>!row.reversedAt&&lcValid(ledger.confirmations.find(item=>item.id===row.confirmationId)||{},ledger));const losses=ledger.losses.map(loss=>({...loss,recovered:active.filter(row=>row.lossId===loss.id).reduce((sum,row)=>sum+row.amount,0)})).map(loss=>({...loss,outstanding:loss.amount-loss.recovered}));const sources=[...q('SELECT project_key FROM projects').map(row=>lcProjectFacts(row.project_key,ledger)),...ledger.incomes.filter(row=>!row.voidedAt).map(row=>lcFacts('income',row.id,ledger))].map(source=>{const recoveries=active.filter(row=>row.kind===source.kind&&row.key===source.key),fromCompany=recoveries.filter(row=>row.source==='company').reduce((sum,row)=>sum+row.amount,0),fromDistribution=recoveries.filter(row=>row.source==='distributable').reduce((sum,row)=>sum+row.amount,0);return {...source,confirmation:ledger.confirmations.find(row=>row.kind===source.kind&&row.key===source.key&&lcValid(row,ledger))?.id||'',fromCompany,fromDistribution,companyAvailable:Math.max(0,source.company-fromCompany),distributionAvailable:Math.max(0,source.distributable-fromDistribution)};});return {policy:ledger.policy,losses,recoveries:ledger.recoveries,audit:ledger.audit,charges:ledger.charges,sources,totals:{losses:losses.reduce((sum,row)=>sum+row.amount,0),recovered:active.reduce((sum,row)=>sum+row.amount,0),outstanding:losses.reduce((sum,row)=>sum+row.outstanding,0),companyCharges:sources.reduce((sum,row)=>sum+row.company,0),companyAvailable:sources.reduce((sum,row)=>sum+row.companyAvailable,0)},canManage:(()=>{try{lcAdmin();return true;}catch{return false;}})()};}
 function lcAllocate(ledger,body,automatic=false){
   const kind=body.kind==='income'?'income':'project',key=String(body.key||''),confirmation=ledger.confirmations.find(row=>row.kind===kind&&row.key===key&&lcValid(row,ledger));if(!confirmation)throw new InputError('Complete and confirm the source profit first. Project invoices must be fully paid and all direct costs recorded.');
   const source=body.source==='distributable'?'distributable':'company',facts=lcFacts(kind,key,ledger),used=ledger.recoveries.filter(row=>!row.reversedAt&&row.kind===kind&&row.key===key&&row.source===source).reduce((sum,row)=>sum+row.amount,0),available=Math.max(0,(source==='company'?facts.company:facts.distributable)-used),view=lcView(ledger),outstanding=view.totals.outstanding;
@@ -6515,7 +6869,41 @@ bootstrap=function(){const result=lcPreviousBootstrap();if(accessControl.can(cur
  // Repair intake is a separate, company-scoped non-stock ledger. It is used
  // for goods received for repair or warranty work when the item is not an
  // inventory product. Creating an intake never changes stock or invoice data.
- const REPAIR_INTAKE_STATUSES=['received','under_inspection','repairing','ready','returned','closed','rejected'];
+ const REPAIR_INTAKE_STATUSES=['received','under_inspection','sent_to_supplier','back_from_supplier','repairing','ready','returned','closed','rejected'];
+ const REPAIR_OUTCOMES=['repaired','replaced','refunded','no_fault','rejected'];
+ const repairActorName=()=>{const actor=currentTenant()?.actor;return String(actor?.displayName||actor?.username||'System').slice(0,160);};
+ const repairHistory=row=>{try{const list=JSON.parse(row?.history||'[]');return Array.isArray(list)?list:[];}catch{return [];}};
+ function repairAddHistory(intakeId,event){const row=one('SELECT history FROM repair_intakes WHERE id=?',intakeId),list=repairHistory(row);list.push({at:now(),by:repairActorName(),...event});run('UPDATE repair_intakes SET history=? WHERE id=?',JSON.stringify(list.slice(-200)),intakeId);}
+ // Lifecycle rules applied after the base update. Throws inside the transaction, so a rejected change saves nothing.
+ function repairApplyLifecycle(before,body){
+   const row=one('SELECT * FROM repair_intakes WHERE id=?',before.id),has=key=>Object.prototype.hasOwnProperty.call(body,key),text=(key,column,max)=>has(key)?repairText(body[key],max):String(row[column]||'');
+   let outcome=has('resolutionType')?String(body.resolutionType||''):String(row.resolution_type||'');
+   if(outcome&&!REPAIR_OUTCOMES.includes(outcome))throw new InputError('Choose a valid outcome: repaired, replaced, refunded, no fault found or rejected.');
+   if(row.status==='rejected'&&!outcome)outcome='rejected';
+   const refund=has('refundAmount')?Number(body.refundAmount||0):Number(row.refund_amount||0);if(!Number.isFinite(refund)||refund<0)throw new InputError('Refund amount must be zero or more.');
+   if(outcome==='refunded'&&!(refund>0))throw new InputError('Enter the refund amount for a refunded case.');
+   const moved=before.status!==row.status;if(moved&&['sent_to_supplier','back_from_supplier'].includes(row.status)&&!row.repair_agent_supplier_id)throw new InputError('Choose the repair centre / supplier before recording the supplier stage.');
+   if(moved&&['returned','closed'].includes(row.status)&&!outcome)throw new InputError('Record the outcome (repaired, replaced, refunded, no fault found or rejected) before returning or closing the case.');
+   const stamp=now(),local=stamp.slice(0,16);
+   const sentAt=row.status==='sent_to_supplier'&&!row.sent_for_repair_at?local:row.sent_for_repair_at;
+   let supplierBack=text('supplierReturnedAt','supplier_returned_at',80);if(row.status==='back_from_supplier'&&!supplierBack)supplierBack=local;
+   let returnedAt=text('returnedToCustomerAt','returned_to_customer_at',80);if(row.status==='returned'&&!returnedAt)returnedAt=local;
+   const finished=['returned','closed','rejected'].includes(row.status),closedAt=finished?(row.closed_at||stamp):'';
+   run('UPDATE repair_intakes SET resolution_type=?,rma_number=?,supplier_returned_at=?,replacement_serial=?,refund_amount=?,refund_reference=?,returned_to_customer_at=?,returned_by=?,collected_by=?,sent_for_repair_at=?,closed_at=? WHERE id=?',outcome,text('rmaNumber','rma_number',120),supplierBack,text('replacementSerial','replacement_serial',180),Math.round(refund*100)/100,text('refundReference','refund_reference',180),returnedAt,text('returnedBy','returned_by',160),text('collectedBy','collected_by',160),sentAt||'',closedAt,row.id);
+   if(before.status!==row.status||String(before.resolution_type||'')!==outcome||repairText(body.historyNote,1000))repairAddHistory(row.id,{from:before.status,to:row.status,outcome,note:repairText(body.historyNote,1000)});
+ }
+ // A chargeable repair becomes a normal service invoice for the same customer, linked to the case.
+ function repairIntakeChargeInvoice(intakeId,body){
+   const intake=one('SELECT * FROM repair_intakes WHERE id=?',intakeId);if(!intake)throw new InputError('Repair intake not found.');
+   if(intake.charge_invoice_id&&one('SELECT id FROM invoices WHERE id=?',intake.charge_invoice_id))throw new InputError('This case already has a repair invoice. Open it from the case instead.');
+   const customerId=intake.customer_id||repairText(body.customerId,180);if(!customerId||!one('SELECT id FROM customers WHERE id=?',customerId))throw new InputError('Choose the customer to invoice for this repair.');
+   const charge=Number(body.amount);if(!Number.isFinite(charge)||charge<=0)throw new InputError('Enter the repair charge amount.');
+   const invoice=createInvoice({companyId:intake.company_id,customerId,invoiceDate:today(),dueDate:repairText(body.dueDate,20)||today(),notes:'Repair charge for case '+intake.intake_number+(intake.serial_number?' (S/N '+intake.serial_number+')':''),items:[{itemType:'service',serviceTitle:repairText(body.title,240)||('Repair service - '+intake.item_name),serviceDescription:repairText(body.description,2000)||intake.fault_description,quantity:1,unitPrice:charge,unitCost:Number(body.cost||0),discountPercent:0,warrantyMonths:Number(body.workmanshipMonths||0)}]});
+   if(!intake.customer_id)run('UPDATE repair_intakes SET customer_id=? WHERE id=?',customerId,intake.id);
+   run('UPDATE repair_intakes SET charge_invoice_id=?,updated_at=? WHERE id=?',invoice.id,now(),intake.id);
+   repairAddHistory(intake.id,{from:intake.status,to:intake.status,note:'Repair invoice '+invoice.number+' created for '+charge.toFixed(2)});
+   return one('SELECT * FROM repair_intakes WHERE id=?',intake.id);
+ }
  const repairText=(value,max=5000)=>String(value||'').trim().slice(0,max);
  const repairWorkflowStages=value=>{let stages=[];try{stages=Array.isArray(value)?value:JSON.parse(String(value||'[]'));}catch{}const allowed=['goods_received','repair','inspection'];return [...new Set(stages.map(stage=>String(stage)).filter(stage=>allowed.includes(stage)))];};
  function repairIntakeAdmin(){const tenant=currentTenant();accessControl.requireCompanyAdmin(tenant.actor,tenant.company.id);}
@@ -6529,11 +6917,16 @@ bootstrap=function(){const result=lcPreviousBootstrap();if(accessControl.can(cur
  }
  function repairIntakeCreate(body){
    const requestId=repairText(body.requestId,180),existing=requestId?one('SELECT * FROM repair_intakes WHERE request_id=?',requestId):null;if(existing)return existing;
+   const sourceLineId=repairText(body.sourceLineId,180);let sourceLine=null;
+   if(sourceLineId){if(String(body.sourceDocumentType||'')!=='invoice')throw new InputError('Choose the final invoice that contains the selected item.');sourceLine=one('SELECT * FROM invoice_items WHERE id=? AND invoice_id=?',sourceLineId,repairText(body.sourceDocumentId,180));if(!sourceLine)throw new InputError('The selected item is not on that invoice.');
+     const serials=String(sourceLine.serial_numbers||'').split('\n').filter(Boolean);if(!String(body.itemName||'').trim())body={...body,itemName:sourceLine.description};if(!String(body.serialNumber||'').trim()&&serials.length===1)body={...body,serialNumber:serials[0]};}
    const itemName=required(body.itemName,'Goods / item name'),faultDescription=required(body.faultDescription,'Fault / problem description'),receivedAt=repairText(body.receivedAt,80),receivedBy=required(body.receivedBy,'Received by');if(!receivedAt)throw new InputError('Received date and time are required.');
    const intakeType=['repair_goods','warranty_intake'].includes(String(body.intakeType||''))?String(body.intakeType):'repair_goods',status=REPAIR_INTAKE_STATUSES.includes(String(body.status||''))?String(body.status):'received',stages=repairWorkflowStages(body.workflowStages||['goods_received']);if(!stages.length)throw new InputError('Select at least one process stage: goods received, repair or inspection.');
     const repairAgentSupplierId=repairText(body.repairAgentSupplierId,180)||null;if(repairAgentSupplierId&&!one('SELECT id FROM suppliers WHERE id=?',repairAgentSupplierId))throw new InputError('The selected repair centre was not found in Suppliers.');
     const source=repairSourceDetails(body),stamp=now(),intakeId=id(),intakeNumber=nextNumber('repair-intake','GRR'),companyId=one('SELECT id FROM companies WHERE is_default=1 LIMIT 1')?.id||'company-default';
     run('INSERT INTO repair_intakes(id,intake_number,request_id,company_id,intake_type,status,source_document_type,source_document_id,customer_id,supplier_id,repair_agent_supplier_id,item_name,item_description,serial_number,fault_description,condition_on_receipt,accessories,received_at,received_by,received_contact,location,sent_for_repair_at,sent_for_repair_by,workflow_stages,inspection_notes,repair_notes,resolution,notes,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',intakeId,intakeNumber,requestId,companyId,intakeType,status,source.sourceType,source.sourceId,source.customerId,source.supplierId,repairAgentSupplierId,itemName,repairText(body.itemDescription),repairText(body.serialNumber,180),faultDescription,repairText(body.conditionOnReceipt,1000),repairText(body.accessories,1000),receivedAt,receivedBy,repairText(body.receivedContact,80),repairText(body.location,240),repairText(body.sentForRepairAt,80),repairText(body.sentForRepairBy,160),JSON.stringify(stages),repairText(body.inspectionNotes),repairText(body.repairNotes),repairText(body.resolution,1000),repairText(body.notes),currentTenant()?.actor?.userId||'',stamp,stamp);
+   repairAddHistory(intakeId,{from:'',to:status,note:'Case opened'+(source.sourceType?' from '+source.sourceType:'')});
+   if(sourceLine){const invoice=one('SELECT invoice_date FROM invoices WHERE id=?',sourceLine.invoice_id),until=String(sourceLine.warranty_until||''),received=receivedAt.slice(0,10),warrantyStatus=!until?'no_warranty':(received<=until?'in_warranty':'expired');run('UPDATE repair_intakes SET source_line_id=?,purchase_date=?,warranty_until=?,warranty_status=? WHERE id=?',sourceLine.id,String(invoice?.invoice_date||''),until,warrantyStatus,intakeId);}
    return one('SELECT * FROM repair_intakes WHERE id=?',intakeId);
  }
  function repairIntakeUpdate(intakeId,body){
@@ -6543,7 +6936,7 @@ bootstrap=function(){const result=lcPreviousBootstrap();if(accessControl.can(cur
    const stages=Object.prototype.hasOwnProperty.call(body,'workflowStages')?repairWorkflowStages(body.workflowStages):repairWorkflowStages(intake.workflow_stages);if(!stages.length)throw new InputError('Select at least one process stage.');
     const repairAgentSupplierId=Object.prototype.hasOwnProperty.call(body,'repairAgentSupplierId')?repairText(body.repairAgentSupplierId,180)||null:intake.repair_agent_supplier_id||null;if(repairAgentSupplierId&&!one('SELECT id FROM suppliers WHERE id=?',repairAgentSupplierId))throw new InputError('The selected repair centre was not found in Suppliers.');
     const stamp=now(),values=[status,repairText(body.receivedAt??intake.received_at,80),repairText(body.receivedBy??intake.received_by,160),repairText(body.receivedContact??intake.received_contact,80),repairText(body.location??intake.location,240),repairAgentSupplierId,repairText(body.sentForRepairAt??intake.sent_for_repair_at,80),repairText(body.sentForRepairBy??intake.sent_for_repair_by,160),JSON.stringify(stages),repairText(body.inspectionNotes??intake.inspection_notes),repairText(body.repairNotes??intake.repair_notes),repairText(body.resolution??intake.resolution,1000),repairText(body.notes??intake.notes),requestId||intake.request_id,stamp,intake.id];
-    run('UPDATE repair_intakes SET status=?,received_at=?,received_by=?,received_contact=?,location=?,repair_agent_supplier_id=?,sent_for_repair_at=?,sent_for_repair_by=?,workflow_stages=?,inspection_notes=?,repair_notes=?,resolution=?,notes=?,request_id=?,updated_at=? WHERE id=?',...values);return one('SELECT * FROM repair_intakes WHERE id=?',intake.id);
+    run('UPDATE repair_intakes SET status=?,received_at=?,received_by=?,received_contact=?,location=?,repair_agent_supplier_id=?,sent_for_repair_at=?,sent_for_repair_by=?,workflow_stages=?,inspection_notes=?,repair_notes=?,resolution=?,notes=?,request_id=?,updated_at=? WHERE id=?',...values);repairApplyLifecycle(intake,body);return one('SELECT * FROM repair_intakes WHERE id=?',intake.id);
  }
  const repairPreviousApi=api;
  api=function(method,url,body={}){
@@ -6554,12 +6947,137 @@ bootstrap=function(){const result=lcPreviousBootstrap();if(accessControl.can(cur
        const intake=one('SELECT * FROM repair_intakes WHERE id=?',path.split('/').pop());if(!intake)throw new InputError('Repair intake not found.');return intake;
      }
      repairIntakeAdmin();
-     return inTransaction(()=>{if(method==='POST'&&path==='/api/repair-intakes')return repairIntakeCreate(body);if(method==='PUT'&&/^\/api\/repair-intakes\/[^/]+$/.test(path))return repairIntakeUpdate(path.split('/').pop(),body);throw new InputError('Unknown repair intake action.');});
+     return inTransaction(()=>{if(method==='POST'&&/^\/api\/repair-intakes\/[^/]+\/charge-invoice$/.test(path))return repairIntakeChargeInvoice(path.split('/')[3],body);if(method==='POST'&&path==='/api/repair-intakes')return repairIntakeCreate(body);if(method==='PUT'&&/^\/api\/repair-intakes\/[^/]+$/.test(path))return repairIntakeUpdate(path.split('/').pop(),body);throw new InputError('Unknown repair intake action.');});
    }
    return repairPreviousApi(method,url,body);
  };
 
- // Warranty claims are a separate, company-scoped service ledger. Creating a
+ // Document studio: a library of saved terms & conditions and the company's document design.
+// Stored in app_metadata (already part of every backup and restore).
+const DOC_STUDIO_TEMPLATES=['classic','modern','minimal','elegant','compact','stripe','bold','ledger'];
+const DOC_STUDIO_FONTS=['sans','serif','rounded','mono'];
+const DOC_STUDIO_KINDS=['invoice','quotation','proforma'];
+const DOC_STUDIO_DESIGN={template:'classic',accent:'',font:'sans',logoSize:'md',logoAlign:'left',tableStyle:'lines',showBank:true,showProjectKey:true,showSerials:true,footerText:'Thank you for your business.',headerNote:'',paper:'a4'};
+const docStudioRead=key=>{const row=one('SELECT value FROM app_metadata WHERE key=?',key);if(!row)return null;try{return JSON.parse(row.value);}catch{return null;}};
+const docStudioWrite=(key,value)=>run('INSERT OR REPLACE INTO app_metadata(key,value) VALUES (?,?)',key,JSON.stringify(value));
+const docStudioText=(value,max)=>String(value??'').replace(/\r\n/g,'\n').slice(0,max);
+function docStudioCleanTerms(list){
+  if(!Array.isArray(list))throw new InputError('Saved terms must be a list.');
+  if(list.length>60)throw new InputError('You can keep up to 60 saved terms. Remove some you no longer use.');
+  const claimed=new Set(),seen=new Set();
+  return list.map(item=>{
+    const name=docStudioText(item?.name,80).trim(),body=docStudioText(item?.body,6000).trim();
+    if(!name)throw new InputError('Give every saved terms text a name.');
+    if(!body)throw new InputError('The terms text "'+name+'" is empty. Add the wording or remove it.');
+    const kinds=(Array.isArray(item?.kinds)?item.kinds:[]).map(String).filter(kind=>DOC_STUDIO_KINDS.includes(kind));
+    const defaultFor=(Array.isArray(item?.defaultFor)?item.defaultFor:[]).map(String).filter(kind=>DOC_STUDIO_KINDS.includes(kind)&&!claimed.has(kind));
+    defaultFor.forEach(kind=>claimed.add(kind));
+    let termId=String(item?.id||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,60);if(!termId||seen.has(termId))termId=id();seen.add(termId);
+    return {id:termId,name,body,kinds:[...new Set(kinds)],defaultFor};
+  });
+}
+function docStudioCleanDesign(input){
+  const d=input&&typeof input==='object'?input:{},pick=(value,allowed,fallback)=>allowed.includes(value)?value:fallback;
+  const accent=String(d.accent||'').trim();if(accent&&!/^#[0-9a-fA-F]{6}$/.test(accent))throw new InputError('Choose a valid accent colour.');
+  return {template:pick(d.template,DOC_STUDIO_TEMPLATES,'classic'),accent:accent.toLowerCase(),font:pick(d.font,DOC_STUDIO_FONTS,'sans'),logoSize:pick(d.logoSize,['sm','md','lg'],'md'),logoAlign:pick(d.logoAlign,['left','center','right'],'left'),tableStyle:pick(d.tableStyle,['lines','striped','boxed'],'lines'),showBank:d.showBank!==false,showProjectKey:d.showProjectKey!==false,showSerials:d.showSerials!==false,footerText:docStudioText(d.footerText,160).trim(),headerNote:docStudioText(d.headerNote,160).trim(),paper:pick(d.paper,['a3','a4','a5','letter'],'a4')};
+}
+function docStudioSnapshot(){return {terms:docStudioRead('doc_studio:terms')||[],design:{...DOC_STUDIO_DESIGN,...(docStudioRead('doc_studio:design')||{})},templates:DOC_STUDIO_TEMPLATES,numbering:numberingSnapshot(),letterhead:docStudioRead('doc_studio:letterhead')||{enabled:false,image:'',name:'',topMm:45,bottomMm:25,sideMm:15,hideHeader:true,hideFooter:true,fit:'contain'}};}
+const NUMBERING_KINDS={invoice:{label:'Invoice',prefix:'INV',table:'invoices'},quotation:{label:'Quotation',prefix:'QUO',table:'quotations'},estimate:{label:'Estimate',prefix:'EST',table:'quotations'},purchase:{label:'Purchase order',prefix:'PUR',table:'purchases'}};
+const NUMBERING_RESET=['never','yearly','monthly'];
+const NUMBERING_TOKEN=/\{(YYYY|YY|MM|DD|#+|0+)\}/g;
+function numberingNormalize(kind,input){
+  const spec=NUMBERING_KINDS[kind];
+  const pattern=String(input?.pattern||'').trim()||spec.prefix+'-{00000}';
+  if(pattern.length>40)throw new InputError('A number format can be at most 40 characters.');
+  if(!/^[A-Za-z0-9 _\/.{}#-]+$/.test(pattern))throw new InputError('Use letters, numbers and - _ / . in the number format, plus {YYYY} {YY} {MM} {DD} and a counter such as {0000}.');
+  const stripped=pattern.replace(NUMBERING_TOKEN,'');
+  if(/[{}]/.test(stripped))throw new InputError('The number format has an unknown {…} part. You can use {YYYY} {YY} {MM} {DD} and a counter such as {0000}.');
+  const counters=[...pattern.matchAll(NUMBERING_TOKEN)].filter(m=>/^[#0]+$/.test(m[1]));
+  if(counters.length!==1)throw new InputError('Put exactly one counter in the number format, for example {0000} for 0001, 0002, …');
+  if(counters[0][1].length>9)throw new InputError('The counter can have at most 9 digits.');
+  const reset=NUMBERING_RESET.includes(input?.reset)?input.reset:'never';
+  return {pattern,reset};
+}
+function numberingConfig(kind){
+  const saved=(docStudioRead('doc_studio:numbering')||{})[kind];
+  if(!saved)return null;
+  try{return numberingNormalize(kind,saved);}catch{return null;}
+}
+function numberingPeriod(reset,date=new Date()){
+  const y=String(date.getFullYear()),m=String(date.getMonth()+1).padStart(2,'0');
+  return reset==='yearly'?y:reset==='monthly'?y+m:'';
+}
+function numberingSequenceName(kind,reset,date){const period=numberingPeriod(reset,date);return period?kind+':'+period:kind;}
+function numberingRender(pattern,value,date=new Date()){
+  const y=String(date.getFullYear()),m=String(date.getMonth()+1).padStart(2,'0'),d=String(date.getDate()).padStart(2,'0');
+  return pattern.replace(NUMBERING_TOKEN,(all,token)=>token==='YYYY'?y:token==='YY'?y.slice(2):token==='MM'?m:token==='DD'?d:String(value).padStart(token.length,'0'));
+}
+function numberingNext(kind,prefix){
+  const config=numberingConfig(kind)||{pattern:prefix+'-{00000}',reset:'never'},spec=NUMBERING_KINDS[kind],date=new Date(),name=numberingSequenceName(kind,config.reset,date);
+  run('INSERT OR IGNORE INTO sequences(name,value) VALUES (?,0)',name);
+  for(let attempt=0;attempt<10000;attempt++){
+    run('UPDATE sequences SET value=value+1 WHERE name=?',name);
+    const number=numberingRender(config.pattern,one('SELECT value FROM sequences WHERE name=?',name).value,date);
+    if(!spec||!one('SELECT id FROM '+spec.table+' WHERE number=?',number))return number;
+  }
+  throw new InputError('Could not find a free document number. Check the number format and the next number.');
+}
+function numberingSnapshot(){
+  const result={};
+  for(const kind of Object.keys(NUMBERING_KINDS)){
+    const spec=NUMBERING_KINDS[kind],config=numberingConfig(kind)||{pattern:spec.prefix+'-{00000}',reset:'never'},date=new Date();
+    const current=one('SELECT value FROM sequences WHERE name=?',numberingSequenceName(kind,config.reset,date))?.value||0;
+    let next=Number(current)+1,preview=numberingRender(config.pattern,next,date);
+    for(let guard=0;guard<10000&&one('SELECT id FROM '+spec.table+' WHERE number=?',preview);guard++){next+=1;preview=numberingRender(config.pattern,next,date);}
+    result[kind]={label:spec.label,pattern:config.pattern,reset:config.reset,next,preview};
+  }
+  return result;
+}
+function numberingSave(input,{admin}){
+  if(!admin)throw Object.assign(new Error('Only an administrator can change document number formats.'),{status:403});
+  const existing=docStudioRead('doc_studio:numbering')||{},merged={...existing};
+  for(const kind of Object.keys(NUMBERING_KINDS)){
+    if(!input||input[kind]===undefined)continue;
+    const config=numberingNormalize(kind,input[kind]);merged[kind]=config;
+    const wanted=Number(input[kind].next);
+    if(Number.isFinite(wanted)&&wanted>=1&&wanted<=999999999){
+      const name=numberingSequenceName(kind,config.reset,new Date());
+      run('INSERT OR IGNORE INTO sequences(name,value) VALUES (?,0)',name);run('UPDATE sequences SET value=? WHERE name=?',Math.floor(wanted)-1,name);
+    }
+  }
+  docStudioWrite('doc_studio:numbering',merged);
+}
+function letterheadClean(input){
+  const l=input&&typeof input==='object'?input:{};
+  const image=String(l.image||'');
+  if(image&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(image))throw new InputError('The letterhead must be a PNG, JPG, WebP or a PDF page converted to an image.');
+  if(image.length>4_500_000)throw new InputError('This letterhead image is too large. Use a lower-resolution file (under 3 MB).');
+  const mm=(value,fallback)=>{const n=Number(value);return Number.isFinite(n)?Math.min(120,Math.max(0,Math.round(n))):fallback;};
+  return {enabled:!!image&&l.enabled!==false,image,name:docStudioText(l.name,120),topMm:mm(l.topMm,45),bottomMm:mm(l.bottomMm,25),sideMm:mm(l.sideMm,15),leftMm:mm(l.leftMm,mm(l.sideMm,15)),rightMm:mm(l.rightMm,mm(l.sideMm,15)),hideHeader:l.hideHeader!==false,hideFooter:l.hideFooter!==false,fit:l.fit==='cover'?'cover':'contain'};
+}
+const docStudioPreviousApi=api;
+api=function(method,url,body={}){
+  if(url.pathname==='/api/doc-studio'){
+    if(method==='GET')return docStudioSnapshot();
+    if(method==='PUT'){
+      const tenant=currentTenant();
+      return inTransaction(()=>{
+        if(body.design!==undefined){accessControl.requireCompanyAdmin(tenant.actor,tenant.company.id);docStudioWrite('doc_studio:design',docStudioCleanDesign(body.design));}
+        if(body.numbering!==undefined){accessControl.requireCompanyAdmin(tenant.actor,tenant.company.id);numberingSave(body.numbering,{admin:true});}
+        if(body.letterhead!==undefined){accessControl.requireCompanyAdmin(tenant.actor,tenant.company.id);docStudioWrite('doc_studio:letterhead',letterheadClean(body.letterhead));}
+        if(body.terms!==undefined){
+          if(!accessControl.can(tenant.actor,'quotations','create')&&!accessControl.can(tenant.actor,'invoices','create'))throw Object.assign(new Error('Your account does not have permission to change saved terms.'),{status:403});
+          docStudioWrite('doc_studio:terms',docStudioCleanTerms(body.terms));
+        }
+        return docStudioSnapshot();
+      });
+    }
+    throw new InputError('Unknown document studio action.');
+  }
+  return docStudioPreviousApi(method,url,body);
+};
+
+// Warranty claims are a separate, company-scoped service ledger. Creating a
 // claim never edits the original invoice, payment, or stock records. A
 // replacement consumes stock exactly once when the resolution is saved; a
 // refund and warranty service bill remain auditable settlement facts on the
@@ -6665,4 +7183,3 @@ globalThis.InvoiceyBackend = {
 
 /******/ })()
 ;
-

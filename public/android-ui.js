@@ -24,14 +24,14 @@
     const viewport = window.visualViewport;
      const rawViewportHeight = Math.round(viewport?.height || window.innerHeight);
      const active = document.activeElement;
-     const keyboardOpen = imeBottom > 0 || active?.matches?.('input,textarea,select');
+     const keyboardOpen = imeBottom > 0 || active?.matches?.('input,textarea,select,[contenteditable="true"]');
      if (!keyboardOpen || !fullViewportHeight) fullViewportHeight = Math.max(fullViewportHeight, rawViewportHeight, Math.round(window.innerHeight));
      const resizedByIme = imeBottom > 0 && rawViewportHeight < fullViewportHeight - 24;
      const viewportHeight = resizedByIme ? rawViewportHeight : (imeBottom > 0 ? Math.max(0, Math.min(rawViewportHeight, fullViewportHeight - imeBottom)) : rawViewportHeight);
      const keyboardHeight = imeBottom > 0 ? (resizedByIme ? 0 : imeBottom) : Math.max(0, Math.round(fullViewportHeight - rawViewportHeight - systemBottom));
      document.documentElement.style.setProperty('--android-viewport-height', `${viewportHeight}px`);
     document.documentElement.style.setProperty('--android-keyboard-height', `${keyboardHeight}px`);
-    if (active?.matches?.('input,textarea,select')) window.setTimeout(() => keepFieldVisible(active), 80);
+    if (active?.matches?.('input,textarea,select,[contenteditable="true"]')) window.setTimeout(() => keepFieldVisible(active), 80);
   };
   setViewportHeight();
   window.visualViewport?.addEventListener('resize', setViewportHeight);
@@ -51,7 +51,11 @@
   }
 
   function keepFieldVisible(field) {
-    if (!field?.isConnected || !field.matches('input,textarea,select')) return;
+    if (!field?.isConnected || !field.matches('input,textarea,select,[contenteditable="true"]')) return;
+    // The quotation modal has its own keyboard-aware focus controller. Running
+    // this legacy Android-wide correction as well can apply a second scroll
+    // after WebView resizes for the IME and move the focused field off-screen.
+    if (field.closest('.quote-form-modal')) return;
     const viewport = window.visualViewport;
     const viewportTop = viewport?.offsetTop || 0;
      const viewportBottom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--android-viewport-height')) - systemBottom - 12;
@@ -228,7 +232,7 @@
     });
     // Focusing a form field should keep its label and error area visible above the keyboard.
     document.addEventListener('focusin', event => {
-      if (!event.target.matches('input,textarea,select')) return;
+      if (!event.target.matches('input,textarea,select,[contenteditable="true"]')) return;
       [80, 220, 450, 750, 1100].forEach(delay => setTimeout(() => keepFieldVisible(event.target), delay));
     });
     document.addEventListener('keydown', event => {
@@ -255,4 +259,3 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, { once: true });
   else initialize();
 })();
-

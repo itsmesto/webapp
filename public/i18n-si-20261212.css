@@ -1,0 +1,7 @@
+.i18n-toggle{position:fixed;top:12px;right:14px;z-index:950;display:inline-flex;border:1px solid var(--line,#cfdcd5);border-radius:999px;background:var(--surface,#fff);overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.08)}
+.i18n-toggle.inline{position:static;box-shadow:none;margin-right:6px}
+.i18n-toggle button{border:0;background:none;font:inherit;font-weight:800;font-size:13px;padding:8px 12px;cursor:pointer;color:var(--muted,#55645d);min-width:44px}
+.i18n-toggle button.active{background:#0f766e;color:#fff}
+.i18n-toggle button:focus-visible{outline:3px solid #f59e0b;outline-offset:-3px}
+body.lang-si{font-family:"Noto Sans Sinhala","Iskoola Pota","Nirmala UI","Segoe UI",system-ui,sans-serif}
+body.lang-si .nav-item,body.lang-si button,body.lang-si label{letter-spacing:0}

@@ -1,55 +1,89 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
+<head><meta charset="utf-8">
+  
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f7f8fa">
-  <meta name="description" content="A connected workspace for sales, stock, purchasing and the numbers behind your business.">
+  <script src="./boot-guard.js?v=20261210-1"></script>
+  <meta name="description" content="Make invoices, quotations and proforma invoices, manage inventory, record payments and track profit in one simple app for small businesses in Sri Lanka. English and Sinhala. Start free.">
+  <link rel="canonical" href="https://itsmesto.lk/">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <meta property="og:type" content="website"><meta property="og:site_name" content="itsme invoicey"><meta property="og:title" content="itsme invoicey – Invoice, Quotation &amp; Inventory Software"><meta property="og:description" content="Invoices, quotations, stock, payments and reports in one simple app. English and Sinhala."><meta property="og:url" content="https://itsmesto.lk/"><meta property="og:image" content="https://itsmesto.lk/guide-img/en/02-dashboard.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","name":"itsme invoicey","applicationCategory":"BusinessApplication","operatingSystem":"Web, Android","url":"https://itsmesto.lk/","inLanguage":["en","si"],"description":"Invoice, quotation, inventory management, payments and reports software for small businesses in Sri Lanka.","offers":[{"@type":"Offer","name":"Free plan","price":"0","priceCurrency":"LKR"},{"@type":"Offer","name":"Monthly subscription","price":"350","priceCurrency":"LKR"}]},{"@type":"WebSite","name":"itsme invoicey","url":"https://itsmesto.lk/","inLanguage":["en","si"]}]}</script>
   <link rel="icon" href="./assets/invoicey-badge.png">
-  <title>itsme invoicey — Business operations</title>
+  <title>itsme invoicey – Free Invoice, Quotation &amp; Inventory Software (English &amp; සිංහල)</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="invoicey">
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./extra-invoice-links-20261013.css">
   <link rel="stylesheet" href="./theme.css">
+  <link rel="stylesheet" href="./version-ui.css?v=31516">
   <link rel="stylesheet" href="./documents.css">
   <link rel="stylesheet" href="./android.css?v=31500" media="(max-width: 850px)">
+  <link rel="stylesheet" href="./expense-mobile-ui.css?v=20261014-expense-fix1">
+  <link rel="stylesheet" href="./feature-updates-20261015.css?v=20261016-mobile-keyboard">
+  <link rel="stylesheet" href="./quotation-mobile-ux-20261016.css?v=20261016-keyboard-fix-v2">
+  <link rel="stylesheet" href="./workspace-quality.css?v=20261017-quality-1">
+  <link rel="stylesheet" href="./extra.css?v=20261018-auth-gate-1">
+  <link rel="stylesheet" href="./platform-admin.css?v=20261018-admin-1">
+  <link rel="stylesheet" href="./help-links-20261108.css?v=1">
+  <link rel="stylesheet" href="./ux-20261210.css?v=9">
+  <link rel="stylesheet" href="./studio-20261212.css?v=7">
+  <link rel="stylesheet" href="./admin-console-20261212.css?v=1">
+  <link rel="stylesheet" href="./client-care-20261212.css?v=3">
+  <link rel="stylesheet" href="./festive-20261212.css?v=2">
+  <link rel="stylesheet" href="./simple-view-20261212.css?v=1">
+  <link rel="stylesheet" href="./i18n-si-20261212.css?v=1">
 </head>
 <body class="access-locked">
+  <noscript><main style="max-width:760px;margin:30px auto;padding:0 18px;font:17px/1.6 system-ui,sans-serif"><h1>itsme invoicey</h1><p>Invoice, quotation and inventory management software for small businesses. Turn on JavaScript to sign in. Learn more:</p><ul><li><a href="/invoice-software">Invoice software</a></li><li><a href="/how-to-make-an-invoice">How to make an invoice</a></li><li><a href="/how-to-make-a-quotation">How to make a quotation</a></li><li><a href="/how-to-make-a-proforma-invoice">How to make a proforma invoice</a></li><li><a href="/inventory-management-system">Inventory management system</a></li><li><a href="/customer-database-software">Customer and supplier database</a></li><li><a href="/guide">User guide (English and සිංහල)</a></li></ul></main></noscript>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <a class="brand" href="#dashboard" aria-label="itsme invoicey home">
         <span class="brand-mark"><span></span><span></span><span></span></span>
         <span class="brand-name">itsme invoicey<span class="brand-dot">.</span></span>
       </a>
-      <button class="workspace-switcher" data-action="switch-company" type="button" aria-label="Switch company">
+      <button class="workspace-switcher" disabled type="button" aria-label="Your company">
         <span class="workspace-avatar">M</span>
         <span class="workspace-meta"><strong id="companyLabel">Your business</strong><small>Business workspace</small></span>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
       </button>
       <nav class="primary-nav" aria-label="Main navigation">
-        <span class="nav-label" data-i18n="workspace">WORKSPACE</span>
-        <a class="nav-item active" href="#dashboard" data-view="dashboard"><span class="nav-icon" data-icon="grid"></span><span data-i18n="dashboard">Overview</span></a>
-        <a class="nav-item" href="#invoices" data-view="invoices"><span class="nav-icon" data-icon="invoice"></span><span data-i18n="invoices">Invoices</span><span class="nav-count" id="invoiceCount"></span></a>
-        <a class="nav-item" href="#quotations" data-view="quotations"><span class="nav-icon" data-icon="quote"></span><span data-i18n="quotations">Quotations</span></a>
-        <a class="nav-item" href="#projects" data-view="projects"><span class="nav-icon" data-icon="chart"></span><span data-i18n="projects">Projects</span></a>
-        <a class="nav-item" href="#inventory" data-view="inventory"><span class="nav-icon" data-icon="box"></span><span data-i18n="inventory">Inventory</span><span class="nav-count alert-count" id="stockCount"></span></a>
-        <a class="nav-item" href="#properties" data-view="properties"><span class="nav-icon" data-icon="box"></span><span data-i18n="properties">Company Properties</span></a>
-        <a class="nav-item" href="#services" data-view="services"><span class="nav-icon" data-icon="receipt"></span><span data-i18n="services">Services</span></a>
-        <a class="nav-item" href="#purchases" data-view="purchases"><span class="nav-icon" data-icon="purchase"></span><span data-i18n="purchases">Purchases</span></a>
-        <a class="nav-item" href="#expenses" data-view="expenses"><span class="nav-icon" data-icon="expense"></span><span data-i18n="expenses">Expenses</span></a>
-        <span class="nav-label nav-label-spaced" data-i18n="relationships">RELATIONSHIPS</span>
-        <a class="nav-item" href="#customers" data-view="customers"><span class="nav-icon" data-icon="users"></span><span data-i18n="customers">Customers</span></a>
-        <a class="nav-item" href="#suppliers" data-view="suppliers"><span class="nav-icon" data-icon="truck"></span><span data-i18n="suppliers">Suppliers</span></a>
-        <a class="nav-item" href="#payments" data-view="payments"><span class="nav-icon" data-icon="wallet"></span><span data-i18n="payments">Payments</span></a>
-        <span class="nav-label nav-label-spaced" data-i18n="insights">INSIGHTS</span>
-        <a class="nav-item" href="#profits" data-view="profits"><span class="nav-icon" data-icon="chart"></span><span data-i18n="profits">Profit sharing</span></a>
-        <a class="nav-item" href="#reports" data-view="reports"><span class="nav-icon" data-icon="report"></span><span data-i18n="reports">Reports</span></a>
-        <a class="nav-item" href="#backup" data-view="backup"><span class="nav-icon" data-icon="download"></span><span data-i18n="backup">Backup & Restore</span></a>
-        <a class="nav-item" href="#admin" data-view="admin"><span class="nav-icon" data-icon="users"></span><span data-i18n="admin">Administrator Control Panel</span></a>
+        <a class="nav-item active" href="#dashboard" data-view="dashboard"><span class="nav-icon" data-icon="grid"></span><span>Overview</span></a>
+        <span class="nav-label nav-label-spaced">SALES</span>
+        <a class="nav-item" href="#quotations" data-view="quotations"><span class="nav-icon" data-icon="quote"></span><span>Quotations &amp; proformas</span></a>
+        <a class="nav-item" href="#invoices" data-view="invoices"><span class="nav-icon" data-icon="invoice"></span><span>Invoices</span><span class="nav-count" id="invoiceCount"></span></a>
+        <a class="nav-item" href="#payments" data-view="payments"><span class="nav-icon" data-icon="wallet"></span><span>Payments</span></a>
+        <a class="nav-item" href="#customers" data-view="customers"><span class="nav-icon" data-icon="users"></span><span>Customers</span></a>
+        <span class="nav-label nav-label-spaced">AFTER-SALES &amp; PROJECTS</span>
+        <a class="nav-item" href="#warranty-claims" data-view="warranty-claims" data-search-terms="repair repairs rma job card service intake"><span class="nav-icon" data-icon="receipt"></span><span>Warranty claims</span></a>
+        <a class="nav-item" href="#projects" data-view="projects"><span class="nav-icon" data-icon="chart"></span><span>Projects</span></a>
+        <span class="nav-label nav-label-spaced">STOCK &amp; PURCHASING</span>
+        <a class="nav-item" href="#inventory" data-view="inventory"><span class="nav-icon" data-icon="box"></span><span>Inventory</span><span class="nav-count alert-count" id="stockCount"></span></a>
+        <a class="nav-item" href="#purchases" data-view="purchases"><span class="nav-icon" data-icon="purchase"></span><span>Purchases</span></a>
+        <a class="nav-item" href="#goods-received" data-view="goods-received"><span class="nav-icon" data-icon="purchase"></span><span>Goods received</span></a>
+        <a class="nav-item" href="#suppliers" data-view="suppliers"><span class="nav-icon" data-icon="truck"></span><span>Suppliers</span></a>
+        <a class="nav-item" href="#services" data-view="services"><span class="nav-icon" data-icon="receipt"></span><span>Services</span></a>
+        <a class="nav-item" href="#properties" data-view="properties"><span class="nav-icon" data-icon="purchase"></span><span>Resources</span></a>
+        <span class="nav-label nav-label-spaced">MONEY &amp; REPORTS</span>
+        <a class="nav-item" href="#expenses" data-view="expenses"><span class="nav-icon" data-icon="expense"></span><span>Expenses</span></a>
+        <a class="nav-item" href="#reports" data-view="reports"><span class="nav-icon" data-icon="report"></span><span>Reports</span></a>
+        <a class="nav-item" href="#profits" data-view="profits"><span class="nav-icon" data-icon="chart"></span><span>Profit sharing</span></a>
+        <span class="nav-label nav-label-spaced">ADMINISTRATION</span>
+        <a class="nav-item settings-link" href="#settings" data-view="settings"><span class="nav-icon" data-icon="settings"></span><span>Company Settings</span></a>
+        <a class="nav-item" href="#admin" data-view="admin" data-search-terms="users staff accounts roles permissions"><span class="nav-icon" data-icon="users"></span><span>Administrator Control Panel</span></a>
+        <a class="nav-item" href="#backup" data-view="backup"><span class="nav-icon" data-icon="download"></span><span>Backup & Restore</span></a>
+        <a class="nav-item" href="/download" data-search-terms="android iphone ios apk play store install download app"><span class="nav-icon" data-icon="download"></span><span>Download app</span></a>
+        <span class="nav-label nav-label-spaced">HELP</span>
+        <a class="nav-item" href="./guide.html" data-search-terms="help guide manual instructions"><span class="nav-icon" data-icon="info"></span><span>How to use the app</span></a>
+        <a class="nav-item" href="./android-app.html" data-search-terms="android play store install download"><span class="nav-icon" data-icon="download"></span><span>Android app</span></a>
+        <a class="nav-item about-link" href="#about" data-view="about"><span class="nav-icon" data-icon="info"></span><span>About software</span></a>
+        <a class="nav-item" href="https://itsmesto.lk/privacy-policy" target="_blank" rel="noopener noreferrer"><span class="nav-icon" data-icon="info"></span><span>Privacy Policy</span></a>
+        <a class="nav-item" href="https://itsmesto.lk/terms-of-service" target="_blank" rel="noopener noreferrer"><span class="nav-icon" data-icon="receipt"></span><span>Terms of Service</span></a>
+        <a class="nav-item" href="https://itsmesto.lk/delete-account" target="_blank" rel="noopener noreferrer"><span class="nav-icon" data-icon="users"></span><span>Account deletion</span></a>
       </nav>
       <div class="sidebar-bottom">
-        <div class="help-card"><div class="help-spark">✳</div><strong>Your books, in sync.</strong><p>Sales, stock and cash flow in one clear place.</p><a href="#reports" data-view="reports">Explore reports <span>↗</span></a></div>
-        <a class="nav-item settings-link" href="#settings" data-view="settings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="settings">Company Settings</span></a>
-        <a class="nav-item about-link" href="#about" data-view="about"><span class="nav-icon" data-icon="info"></span><span data-i18n="about">About software</span></a>
         <div class="profile-row"><span class="profile-avatar" id="profileInitial">DI</span><span><strong id="profileName">Business User</strong><small id="profileRole">Company account</small></span><button class="button small" data-action="logout">Log out</button></div>
       </div>
     </aside>
@@ -62,7 +96,7 @@
         <button class="theme-toggle" id="mainThemeToggle" data-action="toggle-theme" type="button" aria-label="Switch to dark mode"><span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">Dark mode</span></button>
         <div class="global-search-wrap"><label class="global-search"><span class="search-symbol" data-icon="search"></span><input id="globalSearch" placeholder="Search customers, invoices, products…" aria-label="Search all business records" role="combobox" aria-controls="globalSearchResults" aria-expanded="false" aria-autocomplete="list" autocomplete="off"><kbd>Ctrl K</kbd></label><div id="globalSearchResults" class="global-search-results" role="listbox" aria-label="Search results" hidden></div></div>
           <span class="topbar-divider"></span>
-          <button class="icon-button notification-button" id="notificationButton" aria-label="Notifications"><span data-icon="bell"></span><i id="notificationCount"></i></button>
+          <button class="icon-button notification-button" id="notificationButton" aria-label="Stock alerts"><span data-icon="bell"></span><i></i></button>
           <span class="top-avatar">M</span>
         </div>
       </header>
@@ -75,11 +109,31 @@
   <button class="theme-toggle access-theme-toggle" id="accessThemeToggle" data-action="toggle-theme" type="button" aria-label="Switch to dark mode"><span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">Dark mode</span></button>
   <div id="modalRoot"></div>
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
-  <script src="./android-ui.js?v=31500"></script>
+  <script src="./android-ui.js?v=31511"></script>
   <!-- Keep the Android file:// asset origin compatible with WebView versions
        that do not execute external module scripts from android_asset. -->
-  <script src="./api-config.js"></script>
-<script src="./app-account-backup-20261013.js?v=20261013-user-profile-photo"></script>
+  <script src="./api-config.js?v=20261016-live-fix3"></script>
+  <script src="./warranty-claims.js?v=20261031-warranty-workflow-2"></script>
+  <script src="./platform-admin.js?v=20261022-profitability-2"></script>
+  <script src="./app-account-backup-20261013.js?v=20261212-backup-2"></script>
+  <script src="./repair-intake.js?v=20261211-cards-1"></script>
+  <script src="./loss-coverage.js?v=20261022-manual-2"></script>
+  <script src="./loss-coverage-manual.js?v=20261024-manual-4"></script>
+  <script src="./feature-updates-20261015.js?v=20261108-account-deletion"></script>
+  <script src="./rich-editor-fixes-20261015.js?v=20261016-rich-formatting"></script>
+  <script src="./quotation-mobile-ux-20261016.js?v=20261016-keyboard-fix"></script>
+  <script src="./version.js?v=31516"></script>
+  <script src="./version-ui.js?v=20261108-manual-theme-1"></script>
+  <script src="./workspace-quality.js?v=20261108-help-search"></script>
+  <script src="./language-preview.js?v=20261212-staff-1"></script>
+  <script src="./plain-words-20261212.js?v=1"></script>
+  <script src="./i18n-si-20261212.js?v=3"></script>
+  <script src="./help-links-20261108.js?v=3"></script>
+  <script src="./ux-20261210.js?v=5"></script>
+  <script src="./studio-20261212.js?v=10"></script>
+  <script src="./admin-console-20261212.js?v=3"></script>
+  <script src="./client-care-20261212.js?v=4"></script>
+  <script src="./festive-20261212.js?v=2"></script>
+  <script src="./simple-view-20261212.js?v=1"></script>
 </body>
 </html>
-

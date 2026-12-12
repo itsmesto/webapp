@@ -1,0 +1,147 @@
+/* Step 3 usability layer (loaded last).
+   - Big forms and documents use the whole screen instead of a small pop-up.
+   - Readable text sizes for item lines, table headers and menu groups.
+   - Item lines: product on top, its description directly underneath. */
+
+/* ---------- Desktop / tablet landscape ---------- */
+@media (min-width: 900px) {
+  .modal-backdrop { padding: 16px; }
+  .modal { width: min(760px, 100%); }
+  /* Wide = invoices, quotations, purchases, repair cases, printed documents. */
+  .modal.wide {
+    width: min(1240px, calc(100vw - 32px));
+    height: calc(100vh - 32px);
+    height: calc(100dvh - 32px);
+    max-height: none;
+  }
+  .modal.wide .modal-head { padding: 18px 28px 14px; }
+  .modal.wide .modal-body { padding: 20px 28px 28px; }
+  .modal.wide .modal-footer { padding: 12px 28px; }
+  .modal.wide .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .modal.wide .form-grid > .full,
+  .modal.wide .form-grid > .doc-tax-fields,
+  .modal.wide .form-grid > .invoice-total-box,
+  .modal.wide .form-grid > .ux-section-title { grid-column: 1 / -1; }
+  /* Printed documents: keep the A4 page centred inside the big window. */
+  .modal.wide .print-wrap { max-width: 900px; margin: 0 auto; }
+}
+
+/* ---------- Phones / Android app ---------- */
+@media (max-width: 899px) {
+  .modal-backdrop { padding: 0 !important; align-items: stretch !important; }
+  .modal, .modal.wide {
+    width: 100% !important;
+    height: 100vh;
+    height: var(--invoicey-visual-height, 100dvh);
+    max-height: none !important;
+    border-radius: 0 !important;
+  }
+  .modal-footer { position: sticky; bottom: 0; }
+  .modal-footer .modal-actions { width: 100%; }
+  .modal-footer .modal-actions .button { flex: 1 1 0; min-height: 46px; }
+  /* 16px stops phones from zooming into fields. */
+  .modal input:not([type=checkbox]):not([type=radio]), .modal select, .modal textarea { font-size: 16px !important; }
+}
+
+/* ---------- Sidebar menu: give the menu the space, keep items comfortable ---------- */
+.sidebar .primary-nav { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+@media (min-width: 851px) {
+  .sidebar .primary-nav a.nav-item { min-height: 36px; padding-top: 7px; padding-bottom: 7px; font-size: 13.5px; }
+  .sidebar .primary-nav .nav-label { margin-top: 12px; margin-bottom: 4px; }
+  .sidebar .primary-nav .nav-label:first-child { margin-top: 0; }
+}
+.sidebar .primary-nav .nav-label { font-size: 11px; letter-spacing: .6px; }
+
+/* ---------- Readable sizes everywhere ---------- */
+.modal-head p { font-size: 13px; line-height: 1.45; }
+.data-table th { font-size: 11.5px; letter-spacing: .3px; }
+.data-table td { font-size: 13.5px; }
+.sidebar nav .nav-group, .sidebar nav [class*=label] { font-size: 11px; }
+.line-row input, .line-row select, .line-row textarea,
+#modalRoot .line-row .line-detail .line-description,
+#modalRoot .line-row .line-detail .line-service-title,
+#modalRoot .line-row .line-detail textarea { font-size: 14px !important; }
+@media (max-width: 899px) {
+  #modalRoot .line-row input, #modalRoot .line-row select, #modalRoot .line-row textarea,
+  #modalRoot .line-row .line-detail .line-description { font-size: 16px !important; }
+}
+.setup-help, .field-hint { font-size: 12.5px; }
+
+/* ---------- Item lines: product, then its description under it ---------- */
+.line-row .line-detail:not([hidden]) { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.line-row .line-detail > * { width: 100%; min-width: 0; box-sizing: border-box; }
+.line-row .line-description { font-style: normal; }
+.modal.wide .line-items-wrap { overflow-x: auto; }
+
+/* ---------- Checkboxes: normal size, next to their text ---------- */
+.modal label.ux-check, .modal label:has(> input[type=checkbox]:first-child) {
+  display: flex !important; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; cursor: pointer; min-height: 40px;
+}
+.modal input[type=checkbox] { width: 20px !important; height: 20px !important; min-height: 0 !important; flex: 0 0 auto; margin: 0; padding: 0; accent-color: var(--brand, #157a5f); }
+
+.modal input[type=checkbox].ux-locked { opacity: .55; cursor: not-allowed; }
+
+/* ---------- Permission table (admin panel) ---------- */
+.ux-permission-wrap { overflow-x: auto; margin-top: 10px; border: 1px solid var(--line, #e3e8e8); border-radius: 12px; }
+.ux-permission-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ux-permission-table th, .ux-permission-table td { padding: 8px 10px; border-bottom: 1px solid var(--line, #eef1f1); text-align: center; white-space: nowrap; }
+.ux-permission-table thead th { position: sticky; top: 0; background: var(--surface, #fff); font-size: 12px; color: var(--muted, #6b7a7d); }
+.ux-permission-table tbody th { text-align: left; font-weight: 600; }
+.ux-permission-table tbody tr:hover { background: rgba(21, 122, 95, .05); }
+.modal details > summary { font-size: 14px; font-weight: 600; cursor: pointer; padding: 10px 0; }
+
+/* ---------- Section headings inserted by ux-20261210.js ---------- */
+.ux-section-title {
+  display: flex; align-items: baseline; gap: 10px;
+  margin: 18px 0 2px; padding-top: 14px; border-top: 1px solid var(--line, #e3e8e8);
+}
+.ux-section-title strong { font-size: 15px; }
+.ux-section-title span { font-size: 12.5px; color: var(--muted, #6b7a7d); }
+.ux-collapsible-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: none; border: 1px dashed var(--line, #c9d3d4); border-radius: 10px;
+  padding: 10px 14px; font: inherit; font-size: 14px; cursor: pointer; color: inherit; width: 100%; text-align: left;
+}
+.ux-collapsible-toggle:hover { border-style: solid; }
+.ux-collapsed > :not(.ux-collapsible-toggle) { display: none !important; }
+
+/* Step bar stays visible while scrolling a long form. */
+.quote-form-guide { position: sticky; top: -20px; z-index: 3; background: var(--surface, #fff); }
+@media (max-width: 899px) {
+  /* Compact one-line step bar on phones. */
+  .quote-form-guide { padding: 8px !important; margin-bottom: 10px; }
+  .quote-form-guide .quote-form-guide-title { display: none !important; }
+  .quote-form-guide .quote-step-list { display: flex !important; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .quote-form-guide .quote-step-button { flex: 1 0 auto; min-height: 38px; padding: 6px 10px; white-space: nowrap; }
+}
+@media (min-width: 900px) {
+  .quote-form-guide .quote-step-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+}
+
+/* Phone record cards: cells must grow with their text. The Android stylesheet gives
+   every table cell a fixed height (58px), which made long descriptions spill over
+   the next cards. Long text fields also get the full card width so they read well. */
+@media (max-width: 680px) {
+  html .workspace-data-table td,
+  html .invoicey-android .data-table.workspace-data-table td { height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible; }
+  html .workspace-data-table tr { grid-template-rows: none !important; grid-auto-rows: auto !important; align-items: start; }
+  html .workspace-data-table td[data-label="description" i],
+  html .workspace-data-table td[data-label="notes" i],
+  html .workspace-data-table td[data-label="note" i],
+  html .workspace-data-table td[data-label="address" i],
+  html .workspace-data-table td[data-label="details" i],
+  html .workspace-data-table td[data-label="terms" i] { grid-column: 1 / -1; overflow-wrap: anywhere; }
+}
+
+/* Long text in record lists: a few lines, with "See more" to read everything. */
+.ux-clamp-text { cursor: pointer; overflow-wrap: anywhere; }
+.ux-clamp-text.ux-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.ux-see-more { display: inline-block; margin-top: 4px; padding: 2px 0; border: 0; background: none; color: var(--accent, #157a4f); font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.ux-see-more[hidden] { display: none; }
+@media (max-width: 680px) {
+  .ux-clamp-text.ux-clamped { -webkit-line-clamp: 3; line-clamp: 3; }
+  .ux-see-more { font-size: 14px; padding: 6px 0; min-height: 32px; }
+}
+/* Desktop tables: long text wraps inside a readable column instead of one very wide line. */
+#pageContent .data-table td[data-ux-clamp="done"] { white-space: normal; min-width: 240px; max-width: 440px; }
+#pageContent .data-table td[data-ux-clamp="done"] .ux-clamp-text { white-space: normal; }

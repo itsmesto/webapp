@@ -31,15 +31,9 @@ const smtpPort = Number(process.env.SMTP_PORT || 465);
 const testEmailOutbox = process.env.NODE_ENV === 'test' ? process.env.INVOICEY_TEST_EMAIL_OUTBOX : '';
 const smtpReady = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD && (process.env.SMTP_FROM || process.env.SMTP_USER));
 globalThis.INVOICEY_EMAIL_READY = Boolean(testEmailOutbox || smtpReady);
-globalThis.INVOICEY_SEND_EMAIL = async ({to, code, purpose}) => {
-  const message = {
-    to,
-    subject: purpose === 'password-reset' ? 'itsme invoicey password reset code' : purpose === 'email-change' ? 'Verify your itsme invoicey email address' : purpose === 'bank-change' ? 'Approve bank detail changes in itsme invoicey' : 'Verify your itsme invoicey account',
-    text: `Your itsme invoicey verification code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
-    html: `<p>Your itsme invoicey verification code is:</p><p style="font-size:24px;font-weight:700;letter-spacing:5px">${code}</p><p>It expires in 10 minutes. If you did not request this, you can ignore this email.</p>`
-  };
+const deliverEmail = async message => {
   if (testEmailOutbox) {
-    fs.appendFileSync(testEmailOutbox, JSON.stringify(message) + '\n', {encoding:'utf8'});
+    fs.appendFileSync(testEmailOutbox, JSON.stringify({...message, attachments: (message.attachments || []).map(file => ({filename: file.filename, contentType: file.contentType, bytes: String(file.content || '').length}))}) + '\n', {encoding:'utf8'});
     return;
   }
   if (!smtpReady) throw new Error('Email sending is not configured.');
@@ -57,11 +51,39 @@ globalThis.INVOICEY_SEND_EMAIL = async ({to, code, purpose}) => {
   }
   await emailTransporter.sendMail({from:process.env.SMTP_FROM || process.env.SMTP_USER, ...message});
 };
+globalThis.INVOICEY_SEND_EMAIL = async ({to, code, purpose}) => {
+  const message = {
+    to,
+    subject: purpose === 'password-reset' ? 'itsme invoicey password reset code' : purpose === 'email-change' ? 'Verify your itsme invoicey email address' : purpose === 'bank-change' ? 'Approve bank detail changes in itsme invoicey' : 'Verify your itsme invoicey account',
+    text: `Your itsme invoicey verification code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
+    html: `<p>Your itsme invoicey verification code is:</p><p style="font-size:24px;font-weight:700;letter-spacing:5px">${code}</p><p>It expires in 10 minutes. If you did not request this, you can ignore this email.</p>`
+  };
+  await deliverEmail(message);
+};
+// General notifications (support messages, with an optional screenshot attachment).
+globalThis.INVOICEY_SEND_MAIL = async ({to, subject, text, html, replyTo, attachments}) => {
+  const address = String(to || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) throw new Error('A valid recipient is required.');
+  await deliverEmail({to: address, subject: String(subject || 'itsme invoicey').slice(0, 200), text: String(text || ''), html: html ? String(html) : undefined, replyTo: replyTo || undefined, attachments: Array.isArray(attachments) ? attachments.slice(0, 2) : undefined});
+};
 const nativePath = value => {
   const name = String(value || '');
   if (name === '/data' || name.startsWith('/data/')) return path.join(dataRoot, name.slice(5));
   if (name === '/app' || name.startsWith('/app/')) return path.join(appRoot, name.slice(5));
   return name;
+};
+// Permanent removal of one company's folder when the platform administrator's deletion deadline passes.
+// Only a direct child of <data>/companies may be removed, and never through a symbolic link.
+globalThis.INVOICEY_REMOVE_COMPANY_FILES = virtualDir => {
+  const target = path.resolve(nativePath(virtualDir));
+  const root = path.resolve(dataRoot, 'companies');
+  const relative = path.relative(root, target);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || relative.includes(path.sep)) throw new Error('Refusing to erase anything outside a company folder.');
+  if (!fs.existsSync(target)) return false;
+  if (fs.lstatSync(target).isSymbolicLink()) throw new Error('Refusing to erase a symbolic link.');
+  fs.rmSync(target, {recursive: true, force: true, maxRetries: 3, retryDelay: 200});
+  if (fs.existsSync(target)) throw new Error('The company files could not be fully erased.');
+  return true;
 };
 globalThis.INVOICEY_VALIDATE_BACKUP_PATH = virtualPath => {
   const target = path.resolve(nativePath(virtualPath));
