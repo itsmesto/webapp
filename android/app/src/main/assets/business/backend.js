@@ -5551,12 +5551,19 @@ function companyExists(companyId) {
 }
 function documentTotals(lines,data) {
   const subtotal=Math.round(lines.reduce((s,x)=>s+x.line,0)*100)/100;
-  const discountPercent=amount(data.discountPercent??0,'Discount percentage');
   const taxRate=amount(data.taxRate??0,'Tax rate');
-  if(discountPercent>100)throw new InputError('Discount cannot be greater than 100%.');
   if(taxRate>100)throw new InputError('Tax rate cannot be greater than 100%.');
-  const lineDiscounts=Math.round(lines.reduce((s,x)=>s+(x.discountAmount||0),0)*100)/100;
-  const documentDiscount=Math.round((subtotal-lineDiscounts)*discountPercent)/100;
+  const lineDiscounts=Math.round(lines.reduce((s,x)=>s+(x.discountAmount||0),0)*100)/100,base=Math.round((subtotal-lineDiscounts)*100)/100;
+  let discountPercent,documentDiscount;
+  if(String(data.discountType||'')==='amount'){
+    documentDiscount=amount(data.discountPercent??0,'Discount amount');
+    if(documentDiscount>base+0.005)throw new InputError('The discount cannot be greater than the total.');
+    discountPercent=base>0?documentDiscount*100/base:0;
+  }else{
+    discountPercent=amount(data.discountPercent??0,'Discount percentage');
+    if(discountPercent>100)throw new InputError('Discount cannot be greater than 100%.');
+    documentDiscount=Math.round(base*discountPercent)/100;
+  }
   const discountAmount=Math.round((lineDiscounts+documentDiscount)*100)/100;
   const taxAmount=Math.round((subtotal-discountAmount)*taxRate)/100;
   return {subtotal,discountPercent,discountAmount,taxRate,taxAmount,total:Math.round((subtotal-discountAmount+taxAmount)*100)/100};
@@ -6162,7 +6169,7 @@ function api(method, url, body) {
   if (method==='POST'&&p.startsWith('/api/quotations/')&&p.endsWith('/convert')) return inTransaction(()=>{
     const quoteId=p.split('/')[3],quote=one('SELECT * FROM quotations WHERE id=?',quoteId); if(!quote) throw new InputError('Quotation not found.'); if(quote.invoice_id) throw new InputError('This quotation has already been converted.');
     const items=q('SELECT product_id AS productId,item_type AS itemType,service_id AS serviceId,service_title AS serviceTitle,service_description AS serviceDescription,item_code AS itemCode,description AS productDescription,quantity,unit_price AS unitPrice,unit_cost AS unitCost,discount_percent AS discountPercent FROM quotation_items WHERE quotation_id=?',quoteId);
-    const invoice=createInvoice({customerId:quote.customer_id,companyId:quote.company_id,projectKey:quote.project_key,invoiceDate:body.invoiceDate||today(),notes:quote.notes,terms:body.terms??quote.terms,discountPercent:quote.discount_rate,taxRate:quote.tax_rate,paidAmount:body.paidAmount??0,paymentMethod:body.paymentMethod,items},quoteId,quote.project_key);
+    const invoice=createInvoice({customerId:quote.customer_id,companyId:quote.company_id,projectKey:quote.project_key,invoiceDate:body.invoiceDate||today(),notes:quote.notes,terms:body.terms??quote.terms,discountType:'amount',discountPercent:Math.max(0,Math.round((Number(quote.discount_amount||0)-Number(one('SELECT COALESCE(SUM(discount_amount),0) AS s FROM quotation_items WHERE quotation_id=?',quoteId)?.s||0))*100)/100),taxRate:quote.tax_rate,paidAmount:body.paidAmount??0,paymentMethod:body.paymentMethod,items},quoteId,quote.project_key);
     run("UPDATE quotations SET status='accepted',invoice_id=?,updated_at=? WHERE id=?",invoice.id,now(),quoteId); return invoice;
   });
   if (method==='POST'&&p==='/api/purchases') return inTransaction(()=>createPurchase(body));
@@ -6693,6 +6700,15 @@ function invoiceyProformaNumber(quoteNumber){
   while(one('SELECT id FROM quotations WHERE number=?',candidate))candidate=base+'-'+n++;
   return candidate;
 }
+function invoiceyRenumberOldProformas(){
+  for(const meta of q("SELECT key,value FROM app_metadata WHERE key LIKE 'proforma:%'")){
+    const quoteId=String(meta.key).slice(INVOICEY_PROFORMA_PREFIX.length),quote=one('SELECT id,number FROM quotations WHERE id=?',quoteId);
+    if(!quote||!/^QUO/i.test(String(quote.number||'')))continue;
+    const data=invoiceyParseJson(meta.value,{}),proformaNumber=invoiceyProformaNumber(quote.number);
+    run('UPDATE quotations SET number=? WHERE id=?',proformaNumber,quote.id);
+    run('UPDATE app_metadata SET value=? WHERE key=?',JSON.stringify({...data,sourceQuotationNumber:data.sourceQuotationNumber||quote.number}),meta.key);
+  }
+}
 function invoiceyProformaPaymentRows(){
   return q('SELECT key,value FROM app_metadata WHERE key LIKE ?',INVOICEY_PROFORMA_PAYMENT_PREFIX+'%').map(row=>({id:row.key.slice(INVOICEY_PROFORMA_PAYMENT_PREFIX.length),...invoiceyParseJson(row.value,{})})).filter(row=>row.quotationId&&Number(row.amount)>0);
 }
@@ -6705,6 +6721,7 @@ migrateCompanyProfiles=function(){invoiceyBaseMigrateCompanyProfiles();invoiceyM
 invoiceyMigrateProformaMetadata();
 const invoiceyBaseBootstrap=bootstrap;
 bootstrap=function(){
+  try{inTransaction(()=>invoiceyRenumberOldProformas());}catch(error){console.error('Proforma renumber skipped:',error?.message||error);}
   const snapshot=invoiceyBaseBootstrap();
   snapshot.quotations=snapshot.quotations.map(row=>{const meta=one('SELECT value FROM app_metadata WHERE key=?',INVOICEY_PROFORMA_PREFIX+row.id);return meta?{...row,document_kind:'proforma',source_quotation_number:String(invoiceyParseJson(meta.value,{}).sourceQuotationNumber||'')}:row;});
   snapshot.proforma_payments=invoiceyProformaPaymentRows();
