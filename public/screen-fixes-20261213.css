@@ -1,0 +1,34 @@
+/* Display fixes, 13 December 2026. Load after the other style sheets. */
+
+/* Sign-in greeting: the header strip was drawn over it. Keep it inside the strip, above the strip and below the two buttons. */
+body.access-locked .fz{z-index:901}
+body.access-locked .fz-banner{z-index:1;top:5px;padding-top:5px;padding-bottom:5px;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+@media(min-width:701px) and (max-width:1100px){body.access-locked .fz-banner{left:12px;transform:none;max-width:calc(100vw - 280px);animation-name:fzDropFlat}}
+@media(min-width:361px) and (max-width:700px){body.access-locked .fz-banner{top:9px;max-width:calc(100vw - 176px)}}
+@media(max-width:360px){body.access-locked .fz-banner{top:12px}}
+
+/* Top bar on medium windows: the buttons left no room, so the page name stacked one letter per line. */
+@media screen and (min-width:701px) and (max-width:1380px){
+  html .topbar .breadcrumbs{flex:0 0 auto;white-space:nowrap}
+  html .topbar .breadcrumbs strong{overflow-wrap:normal}
+  html .topbar .topbar-actions{flex:1 1 0;min-width:0;justify-content:flex-end;gap:10px}
+  html .topbar .global-search-wrap{flex:0 1 256px;min-width:44px}
+  html .topbar .global-search{width:100%;min-width:0}
+  html .topbar .global-search kbd{display:none}
+  html .topbar .theme-toggle .theme-label{display:none}
+}
+@media screen and (min-width:701px) and (max-width:1100px){
+  html .topbar .breadcrumbs>span{display:none}
+}
+@media screen and (min-width:701px) and (max-width:900px){
+  html .topbar .topbar-divider,html .topbar .top-avatar{display:none}
+}
+
+/* Keep the "?" on the same line as a short title. */
+.page-heading > div:has(> p.tip-source){flex-shrink:0}
+
+/* Small phones: let the chart key drop below its title instead of pushing the page sideways. */
+@media screen and (max-width:420px){ #pageContent .panel-header{flex-wrap:wrap} }
+
+/* Sign-in pages: the text under the title is now behind "?", so keep some space above the first box. */
+#accessRoot h1:has(.help-tip){margin-bottom:18px}

@@ -7,21 +7,21 @@
   const LANG_KEY = 'invoicey.language.preview';
   const si = () => { try { return localStorage.getItem(LANG_KEY) === 'si'; } catch (_) { return false; } };
   const T = {
-    on: ['Simple view', 'සරල දසුන'], off: ['Full view', 'සම්පූර්ණ දසුන'],
-    tipOn: ['Show only the everyday pages with bigger icons', 'එදිනෙදා පිටු පමණක් විශාල අයිකන සමඟ පෙන්වන්න'],
-    tipOff: ['Show every page again', 'සියලු පිටු නැවත පෙන්වන්න'],
-    title: ['How it all connects', 'සියල්ල සම්බන්ධ වන ආකාරය'],
-    sub: ['Each step fills in the next one for you — you never type the same thing twice.', 'සෑම පියවරක්ම ඊළඟ පියවර ඔබ වෙනුවෙන් පුරවයි — එකම දේ දෙවරක් ටයිප් කිරීමට අවශ්‍ය නැත.'],
-    s1: ['Quotation', 'මිල ගණන'], d1: ['Send a price', 'මිලක් යවන්න'],
-    s2: ['Invoice', 'ඉන්වොයිසිය'], d2: ['One tap from the quote', 'මිල ගණනෙන් එක් ස්පර්ශයක්'],
-    s3: ['Payment', 'ගෙවීම'], d3: ['Marks the invoice paid', 'ඉන්වොයිසිය ගෙවූ ලෙස සලකුණු කරයි'],
-    s4: ['Stock', 'තොගය'], d4: ['Goes down by itself', 'ස්වයංක්‍රීයව අඩු වේ'],
-    s5: ['Reports', 'වාර්තා'], d5: ['Profit is worked out', 'ලාභය ගණනය වේ'],
-    big: ['What would you like to do?', 'ඔබට කුමක් කිරීමට අවශ්‍යද?']
+    on: ['Simple view', 'Simple view'], off: ['Full view', 'Full view'],
+    tipOn: ['Show only the everyday pages with bigger icons', 'හැමදාම ඕන pages විතරක් ලොකු icons එක්ක පෙන්නන්න'],
+    tipOff: ['Show every page again', 'ආයෙත් ඔක්කොම pages පෙන්නන්න'],
+    title: ['How it all connects', 'වැඩේ යන විදිහ'],
+    sub: ['Each step fills in the next one for you — you never type the same thing twice.', 'එක step එකකින් ඊළඟ එක auto පිරෙනවා. එකම දේ දෙපාරක් type කරන්න ඕන නෑ.'],
+    s1: ['Quotation', 'Quotation'], d1: ['Send a price', 'Price එකක් යවන්න'],
+    s2: ['Invoice', 'Invoice'], d2: ['One tap from the quote', 'Quotation එකෙන් එක click එකයි'],
+    s3: ['Payment', 'Payment'], d3: ['Marks the invoice paid', 'Invoice එක Paid වෙනවා'],
+    s4: ['Stock', 'Stock'], d4: ['Goes down by itself', 'Auto අඩු වෙනවා'],
+    s5: ['Reports', 'Reports'], d5: ['Profit is worked out', 'Profit එක හැදෙනවා'],
+    big: ['What would you like to do?', 'ඔයාට මොකක්ද කරන්න ඕන?']
   };
   const t = k => T[k][si() ? 1 : 0];
   const STEPS = [['📝', 's1', 'd1', 'quotations'], ['🧾', 's2', 'd2', 'invoices'], ['💰', 's3', 'd3', 'payments'], ['📦', 's4', 'd4', 'inventory'], ['📊', 's5', 'd5', 'reports']];
-  const ACTIONS = [['🧾', ['New invoice', 'නව ඉන්වොයිසිය'], 'invoices'], ['📝', ['New quotation', 'නව මිල ගණන'], 'quotations'], ['💰', ['Receive payment', 'ගෙවීම ලබාගන්න'], 'payments'], ['👥', ['Customers', 'පාරිභෝගිකයින්'], 'customers'], ['📦', ['Stock', 'තොගය'], 'inventory'], ['📊', ['Reports', 'වාර්තා'], 'reports']];
+  const ACTIONS = [['🧾', ['New invoice', 'අලුත් Invoice'], 'invoices'], ['📝', ['New quotation', 'අලුත් Quotation'], 'quotations'], ['💰', ['Receive payment', 'Payment ගන්න'], 'payments'], ['👥', ['Customers', 'Customers'], 'customers'], ['📦', ['Stock', 'Stock'], 'inventory'], ['📊', ['Reports', 'Reports'], 'reports']];
   const esc = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   let on = false; try { on = localStorage.getItem(KEY) === '1'; } catch (_) {}
 

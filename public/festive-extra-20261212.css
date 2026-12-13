@@ -1,0 +1,22 @@
+/* Sign-in page: keep the theme button beside the language switch, not under it. */
+.access-locked #accessThemeToggle{top:12px;right:112px;height:38px;min-height:38px}
+@media(max-width:700px){
+  .access-locked #accessThemeToggle{width:44px;min-width:44px;padding:0;justify-content:center}
+  .access-locked #accessThemeToggle .theme-label{display:none}
+  /* Lower the Christmas snow edge so it no longer covers the links. */
+  .fz-christmas::after{transform:translateY(24px)}
+}
+@media(max-width:360px){
+  .fz-banner{max-width:calc(100vw - 172px)!important;padding:7px 10px!important;white-space:nowrap;overflow:hidden}
+  .fz-banner strong{overflow:hidden;text-overflow:ellipsis;font-size:12px!important}
+}
+/* Holiday music button */
+.fz-music{position:fixed;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:960;min-height:40px;padding:8px 14px;border:1px solid rgba(255,255,255,.5);border-radius:999px;background:#b3261e;color:#fff;font:600 13px/1.2 inherit;font-family:inherit;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
+.fz-music[hidden]{display:none}
+.fz-music:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+
+/* Sign-in pages: a plain header strip holds the two buttons, so the form scrolls under it instead of being covered */
+body.access-locked::before{content:'';position:fixed;top:0;left:0;right:0;height:60px;background:#f5f7f6;border-bottom:1px solid #dfe7e4;z-index:900}
+:root[data-theme="dark"] body.access-locked::before{background:#111816;border-bottom-color:#2b3a36}
+body.access-locked #accessThemeToggle,body.access-locked .i18n-toggle{z-index:950}
+body.access-locked #accessRoot{padding-top:70px}

@@ -7,6 +7,10 @@
 .fz-newyear .fz-banner{background:linear-gradient(90deg,#17213f,#3b2f7a 55%,#8b3fa8);border:1px solid #f6c45388}
 .fz-avurudu .fz-banner{background:linear-gradient(90deg,#c2410c,#e8890b 55%,#b3261e)}
 .fz-vesak .fz-banner{background:linear-gradient(90deg,#2f3b8a,#6c4bb8 55%,#c07a1a)}
+.fz-pongal .fz-banner{background:linear-gradient(90deg,#8a5a00,#d98a0b 55%,#3f7d2c)}
+.fz-eid .fz-banner{background:linear-gradient(90deg,#0b4f3c,#127a58 55%,#8a6a12)}
+.fz-poson .fz-banner{background:linear-gradient(90deg,#14532d,#1f7a6b 55%,#2f3b8a)}
+.fz-deepavali .fz-banner{background:linear-gradient(90deg,#5b1a6e,#a8246b 55%,#c2560c)}
 @keyframes fzDrop{from{opacity:0;transform:translate(-50%,-30px)}to{opacity:1;transform:translate(-50%,0)}}
 /* Christmas */
 .fz-christmas::after{content:"";position:absolute;left:0;right:0;bottom:0;height:46px;background:radial-gradient(60px 26px at 30px 46px,#fff 98%,transparent 100%) 0 100%/60px 46px repeat-x;opacity:.92}
@@ -34,10 +38,22 @@
 .fz-lantern{height:auto!important}
 .fz-lantern svg{margin-top:70px}
 @keyframes fzSwing{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+/* Thai Pongal shares the sun and the floor pattern of the April New Year */
+.fz-pongal::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 92% 4%,rgba(255,196,60,.4),transparent 24%)}
+.fz-logo-pongal .flame,.fz-logo-deepavali .flame,.fz-diyas .flame{animation:fzFlame .5s ease-in-out infinite alternate;transform-origin:32px 26px}
+/* Poson shares the Vesak lanterns */
+.fz-poson::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0f3d2e33,#0000 22%,#0000 78%,#0f3d2e33)}
+/* Eid moon */
+.fz-moon{position:absolute;right:5%;top:76px;width:84px;height:84px;filter:drop-shadow(0 0 16px rgba(246,196,83,.7));animation:fzPulse 3s ease-in-out infinite}
+/* Deepavali lamps in the two bottom corners, clear of the form */
+.fz-diyas{position:absolute;left:6px;right:6px;bottom:2px;display:flex;justify-content:space-between;align-items:flex-end}
+.fz-diyas span{display:flex;gap:14px}
+.fz-diyas i{display:block;width:40px;height:35px;filter:drop-shadow(0 0 8px rgba(255,178,26,.8))}
 /* motion off: keep the colours, drop the movement */
 @media (prefers-reduced-motion:reduce){.fz *,.fz{animation:none!important}.fz-santa{left:60%}}
 .fz-still *{animation:none!important}
 @media(max-width:700px){.fz-banner{left:10px;transform:none;max-width:calc(100vw - 128px);padding:7px 14px;animation-name:fzDropFlat}.fz-banner strong{font-size:13px}.fz-banner span{display:none}.fz-sun{width:56px;height:56px;top:58px}.fz-santa{width:150px;height:62px;top:62px}
 .fz-lantern{left:auto!important;top:58px;width:26px}.fz-lantern svg{width:26px;margin-top:0}.fz-lantern .fz-string{display:none}
 .fz-lantern:nth-of-type(1){right:112px}.fz-lantern:nth-of-type(2){right:82px}.fz-lantern:nth-of-type(3){right:52px}.fz-lantern:nth-of-type(4){right:22px}}
+@media(max-width:700px){.fz-moon{top:62px;width:48px;height:48px}.fz-diyas i{width:18px;height:16px}}
 @keyframes fzDropFlat{from{opacity:0;transform:translateY(-30px)}to{opacity:1;transform:none}}

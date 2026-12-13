@@ -1,0 +1,17 @@
+/* The small "?" button and the box it opens. */
+.tip-source{display:none!important}
+/* The mark is drawn by CSS so headings keep exactly the same text. */
+.help-tip{position:relative;display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:20px;height:20px;min-width:20px;min-height:0;margin:0 0 0 8px;padding:0;vertical-align:middle;border:1.5px solid #9fb3ab;border-radius:50%;background:transparent;color:#4d6b60;font:700 12px/1 system-ui,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer}
+.help-tip::before{content:"?"}
+.help-tip::after{content:"";position:absolute;inset:-9px}
+.help-tip:hover,.help-tip[aria-expanded="true"]{background:#1f7a62;border-color:#1f7a62;color:#fff}
+.help-tip:focus-visible{outline:2px solid #1f7a62;outline-offset:2px}
+.table-meta > .help-tip{margin:0;align-self:center}
+.help-pop{position:fixed;z-index:100000;width:max-content;max-width:min(320px,calc(100vw - 20px));padding:11px 13px;border:1px solid #dce6e2;border-radius:10px;background:#fff;color:#33443e;box-shadow:0 10px 30px rgba(20,40,34,.16);font:400 13px/1.65 var(--font,system-ui,sans-serif);text-align:left;visibility:hidden;opacity:0;transition:opacity .12s}
+.help-pop.open{visibility:visible;opacity:1}
+.help-pop p{margin:0;font:inherit;color:inherit}
+.help-pop p + p{margin-top:8px}
+:root[data-theme="dark"] .help-tip{border-color:#4a5f55;color:#b9cdc4}
+:root[data-theme="dark"] .help-tip:hover,:root[data-theme="dark"] .help-tip[aria-expanded="true"]{color:#fff}
+:root[data-theme="dark"] .help-pop{background:#202a26;border-color:#35443d;color:#dbe6e0}
+@media print{.help-tip,.help-pop{display:none!important}}
