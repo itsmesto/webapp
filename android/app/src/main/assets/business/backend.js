@@ -6686,6 +6686,13 @@ const INVOICEY_PROFORMA_PAYMENT_PREFIX='proforma-payment:';
 const INVOICEY_EXPENSE_PROFORMA_PREFIX='expense-proformas:';
 const invoiceyParseJson=(value,fallback)=>{try{return JSON.parse(String(value||''))}catch{return fallback}};
 function invoiceyIsProforma(idOrRow){const idValue=typeof idOrRow==='object'?idOrRow?.id:idOrRow;return !!idValue&&!!one('SELECT key FROM app_metadata WHERE key=?',INVOICEY_PROFORMA_PREFIX+idValue);}
+// QUO-00012 -> PRO-00012; other patterns get a PRO- prefix. Never reuses a number already taken.
+function invoiceyProformaNumber(quoteNumber){
+  const text=String(quoteNumber||'').trim(),base=/^QUO/i.test(text)?'PRO'+text.slice(3):'PRO-'+text;
+  let candidate=base,n=2;
+  while(one('SELECT id FROM quotations WHERE number=?',candidate))candidate=base+'-'+n++;
+  return candidate;
+}
 function invoiceyProformaPaymentRows(){
   return q('SELECT key,value FROM app_metadata WHERE key LIKE ?',INVOICEY_PROFORMA_PAYMENT_PREFIX+'%').map(row=>({id:row.key.slice(INVOICEY_PROFORMA_PAYMENT_PREFIX.length),...invoiceyParseJson(row.value,{})})).filter(row=>row.quotationId&&Number(row.amount)>0);
 }
@@ -6699,7 +6706,7 @@ invoiceyMigrateProformaMetadata();
 const invoiceyBaseBootstrap=bootstrap;
 bootstrap=function(){
   const snapshot=invoiceyBaseBootstrap();
-  snapshot.quotations=snapshot.quotations.map(row=>invoiceyIsProforma(row.id)?{...row,document_kind:'proforma'}:row);
+  snapshot.quotations=snapshot.quotations.map(row=>{const meta=one('SELECT value FROM app_metadata WHERE key=?',INVOICEY_PROFORMA_PREFIX+row.id);return meta?{...row,document_kind:'proforma',source_quotation_number:String(invoiceyParseJson(meta.value,{}).sourceQuotationNumber||'')}:row;});
   snapshot.proforma_payments=invoiceyProformaPaymentRows();
   snapshot.expense_proformas=q('SELECT key,value FROM app_metadata WHERE key LIKE ?',INVOICEY_EXPENSE_PROFORMA_PREFIX+'%').map(row=>({expenseId:row.key.slice(INVOICEY_EXPENSE_PROFORMA_PREFIX.length),proformaIds:invoiceyParseJson(row.value,[])}));
   snapshot.document_layout=invoiceyProformaLayout();
@@ -6747,7 +6754,7 @@ api=function(method,url,body={}){
     if(previous&&invoiceyIsProforma(previous.id)&&!requested)throw new InputError('A proforma invoice must remain a proforma invoice until it is converted.');
     const normalized={...body,documentType:requested?'quotation':body.documentType};
     const result=invoiceyBaseApi(method,url,normalized),savedId=result?.id||quoteId;
-    if(requested||previous&&invoiceyIsProforma(previous.id))run('INSERT OR REPLACE INTO app_metadata(key,value) VALUES (?,?)',INVOICEY_PROFORMA_PREFIX+savedId,JSON.stringify({createdAt:now()}));
+    if(requested||previous&&invoiceyIsProforma(previous.id)){const kept=invoiceyParseJson(one('SELECT value FROM app_metadata WHERE key=?',INVOICEY_PROFORMA_PREFIX+savedId)?.value,{});run('INSERT OR REPLACE INTO app_metadata(key,value) VALUES (?,?)',INVOICEY_PROFORMA_PREFIX+savedId,JSON.stringify({...kept,createdAt:kept.createdAt||now()}));}
     return savedId?{...result,document_kind:invoiceyIsProforma(savedId)?'proforma':''}:result;
   }
   if((method==='POST'||method==='PUT')&&(pathname==='/api/expenses'||/^\/api\/expenses\/[^/]+$/.test(pathname))){
@@ -6763,9 +6770,10 @@ api=function(method,url,body={}){
       if(invoiceyIsProforma(quote.id))throw new InputError('This quotation is already a proforma invoice.');
       const advance=amount(body.paidAmount||0,'Advance payment');
       if(advance>Number(quote.total)+0.005)throw new InputError('The advance payment cannot exceed the document total.');
+      const proformaNumber=invoiceyProformaNumber(quote.number);run('UPDATE quotations SET number=?,updated_at=? WHERE id=?',proformaNumber,now(),quoteId);
       run('INSERT INTO app_metadata(key,value) VALUES (?,?)',INVOICEY_PROFORMA_PREFIX+quoteId,JSON.stringify({createdAt:now(),sourceQuotationNumber:quote.number}));
       if(advance>0)api('POST',new URL('/api/proforma-payments',url),{quotationId:quoteId,amount:advance,method:body.paymentMethod||'Cash',paymentDate:body.invoiceDate||today(),reference:body.reference||''});
-      return {...quote,document_kind:'proforma'};
+      return {...quote,number:proformaNumber,document_kind:'proforma',source_quotation_number:quote.number};
     });
     if(quote&&invoiceyIsProforma(quote.id)){
       const result=invoiceyBaseApi(method,url,{...body,paidAmount:0});

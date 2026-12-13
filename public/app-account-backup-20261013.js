@@ -972,7 +972,7 @@ function receiptPrintMarkup(payment){
 }
 function openPrint(kind,id){
   if(kind==='invoice'){const inv=byId(arr('invoices'),id);if(inv)showContentModal(`Invoice ${inv.number}`,'A4-ready · print or save as PDF.',invoicePrintMarkup(inv),{wide:true,print:true,editAction:invoiceCanEdit(inv)?'edit-invoice':'',editId:inv.id,editLabel:'Edit invoice'});}
-  else if(kind==='quote'){const quote=byId(arr('quotations'),id);if(quote)showContentModal(`Quotation ${quote.number}`,'A4-ready · print or save as PDF.',quotePrintMarkup(quote),{wide:true,print:true,editAction:quote.invoice_id?'':'edit-quote',editId:quote.id,editLabel:'Edit quotation'});}
+  else if(kind==='quote'){const quote=byId(arr('quotations'),id);if(quote)showContentModal(`${quote.document_kind==='proforma'?'Proforma invoice':'Quotation'} ${quote.number}`,'A4-ready · print or save as PDF.',quotePrintMarkup(quote),{wide:true,print:true,editAction:quote.invoice_id?'':'edit-quote',editId:quote.id,editLabel:quote.document_kind==='proforma'?'Edit proforma':'Edit quotation'});}
   else if(kind==='purchase'){const purchase=byId(arr('purchases'),id);if(purchase)showContentModal(`Purchase order ${purchase.number}`,'A4-ready · print or save as PDF.',purchasePrintMarkup(purchase),{wide:true,print:true});}
   else if(kind==='goods-received'){const purchase=byId(arr('purchases'),id);if(purchase)showContentModal(`Goods received note ${purchase.number}`,'A4-ready · print or save as PDF.',purchasePrintMarkup(purchase,'goods-received'),{wide:true,print:true});}
   else if(kind==='receipt'){const payment=byId(arr('payments'),id);if(payment)showContentModal('Payment receipt','A4-ready · print or save as PDF.',receiptPrintMarkup(payment),{wide:true,print:true});}
