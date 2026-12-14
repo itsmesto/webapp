@@ -5661,7 +5661,7 @@ function createInvoice(data, quotationId = null, inheritedProjectKey = null) {
   ensureProject(projectKey,data.projectName||'',customerId);
   run('INSERT INTO invoices(id,number,customer_id,invoice_date,due_date,status,notes,total,quotation_id,created_at,updated_at,company_id,subtotal,discount_amount,discount_rate,tax_rate,tax_amount,terms,project_key,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',invoiceId,nextNumber('invoice','INV'),customerId,date,data.dueDate || '',paid >= total ? (paid > total ? 'overpaid':'paid') : (paid > 0?'partial':'open'),String(data.notes||''),total,quotationId,stamp,stamp,companyId,totals.subtotal,totals.discountAmount,totals.discountPercent,totals.taxRate,totals.taxAmount,String(data.terms||''),projectKey,currentTenant()?.actor?.userId||'');
   for (const line of lines) {
-    const lineId=id();run('INSERT INTO invoice_items(id,invoice_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',lineId,invoiceId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.itemType==='service'?line.description:'',line.discountPercent,line.discountAmount);invoiceLineWarranty(lineId,line,date);
+    const lineId=id();run('INSERT INTO invoice_items(id,invoice_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',lineId,invoiceId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.description,line.discountPercent,line.discountAmount);invoiceLineWarranty(lineId,line,date);
     if(line.itemType==='product'){
       run('UPDATE products SET quantity=quantity-?,updated_at=? WHERE id=?',line.qty,stamp,line.product.id);
       run('INSERT INTO stock_movements VALUES (?,?,?,?,?,?,?,?,?)',id(),line.product.id,'Sale',-line.qty,line.cost,one('SELECT number FROM invoices WHERE id=?',invoiceId).number,'Invoice sale',date,stamp);
@@ -5692,7 +5692,7 @@ function updateInvoice(data, invoiceId) {
   const previousLines=q('SELECT id,product_id,service_id FROM invoice_items WHERE invoice_id=? ORDER BY rowid',invoiceId);
   run('DELETE FROM invoice_items WHERE invoice_id=?',invoiceId);
   for(const line of lines){
-    const lineId=id();run('INSERT INTO invoice_items(id,invoice_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',lineId,invoiceId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.itemType==='service'?line.description:'',line.discountPercent,line.discountAmount);invoiceLineWarranty(lineId,line,date);
+    const lineId=id();run('INSERT INTO invoice_items(id,invoice_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',lineId,invoiceId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.description,line.discountPercent,line.discountAmount);invoiceLineWarranty(lineId,line,date);
     if(line.itemType==='product'){
       run('UPDATE products SET quantity=quantity-?,updated_at=? WHERE id=?',line.qty,stamp,line.product.id);
       run('INSERT INTO stock_movements VALUES (?,?,?,?,?,?,?,?,?)',id(),line.product.id,'Sale',-line.qty,line.cost,old.number,'Invoice edited',date,stamp);
@@ -5743,18 +5743,12 @@ function saveQuote(data, quotationId = null) {
   const number=quotationId && one('SELECT number FROM quotations WHERE id=?',quotationId)?.number || nextNumber(documentType==='estimate'?'estimate':'quotation',documentType==='estimate'?'EST':'QUO');
   if (!one('SELECT id FROM quotations WHERE id=?',quotationId)) run('INSERT INTO quotations(id,number,customer_id,document_type,quote_date,valid_until,status,notes,total,invoice_id,created_at,updated_at,company_id,subtotal,discount_amount,discount_rate,tax_rate,tax_amount,terms,project_key,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',quotationId,number,customerId,documentType,data.quoteDate||today(),String(data.validUntil||''),quoteStatus,String(data.notes||''),total,null,stamp,stamp,companyId,totals.subtotal,totals.discountAmount,totals.discountPercent,totals.taxRate,totals.taxAmount,String(data.terms||''),projectKey,currentTenant()?.actor?.userId||'');
   ensureProject(projectKey,String(data.projectName||''),customerId);
-  for (const line of lines) run('INSERT INTO quotation_items(id,quotation_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id(),quotationId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.itemType==='service'?line.description:'',line.discountPercent,line.discountAmount);
+  for (const line of lines) run('INSERT INTO quotation_items(id,quotation_id,product_id,description,quantity,unit_price,unit_cost,line_total,item_type,service_id,item_code,service_title,service_description,discount_percent,discount_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id(),quotationId,line.product?.id||null,line.title,line.qty,line.price,line.cost,line.line,line.itemType,line.serviceId,line.code,line.itemType==='service'?line.title:'',line.description,line.discountPercent,line.discountAmount);
   return one('SELECT * FROM quotations WHERE id=?',quotationId);
 }
 
 function generatedProductSku(name, excludedId = '') {
-  const base=String(name||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,24)||'PRODUCT';
-  if(!one('SELECT id FROM products WHERE lower(sku)=lower(?) AND id<>? LIMIT 1',base,excludedId||''))return base;
-  for(let suffix=2;suffix<10000;suffix++){
-    const candidate=`${base}-${String(suffix).padStart(3,'0')}`;
-    if(!one('SELECT id FROM products WHERE lower(sku)=lower(?) AND id<>? LIMIT 1',candidate,excludedId||''))return candidate;
-  }
-  return `${base}-${Date.now().toString(36).toUpperCase()}`;
+  return nextServiceCode(name,q('SELECT name AS title,sku AS code,created_at FROM products WHERE id<>?',excludedId||''));
 }
 function updateCatalog(table, data, itemId = null) {
   const stamp=now();
@@ -5800,7 +5794,7 @@ function updateCatalog(table, data, itemId = null) {
     const newId=id();run('INSERT INTO company_properties(id,name,category,unit,quantity,purchase_cost,purchase_date,condition,location,serial_number,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',newId,name,category,unit,qty,cost,purchaseDate,condition,location,serialNumber,notes,stamp,stamp);return one('SELECT * FROM company_properties WHERE id=?',newId);
   }
   if(table==='services'){
-    const title=required(data.title,'Service title'),code=String(data.code||''),description=String(data.description||''),price=amount(data.unitPrice??0,'Service charge'),cost=amount(data.unitCost??0,'Service cost');
+    const title=required(data.title,'Service title'),code=String(data.code||'').trim()||nextServiceCode(title,q('SELECT id,title,code,created_at FROM services').filter(row=>row.id!==itemId)),description=String(data.description||''),price=amount(data.unitPrice??0,'Service charge'),cost=amount(data.unitCost??0,'Service cost');
     const serviceWarranty=data.warrantyMonths===undefined||data.warrantyMonths===''?Number((itemId&&one('SELECT warranty_months FROM services WHERE id=?',itemId)?.warranty_months)||0):warrantyMonthsValue(data.warrantyMonths);
     if(itemId){if(!one('SELECT id FROM services WHERE id=?',itemId))throw new InputError('Service not found.');run('UPDATE services SET warranty_months=? WHERE id=?',serviceWarranty,itemId);run('UPDATE services SET code=?,title=?,description=?,unit_price=?,unit_cost=?,updated_at=? WHERE id=?',code,title,description,price,cost,stamp,itemId);return one('SELECT * FROM services WHERE id=?',itemId);}
     const newId=id();run('INSERT INTO services(id,code,title,description,unit_price,unit_cost,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',newId,code,title,description,price,cost,stamp,stamp);run('UPDATE services SET warranty_months=? WHERE id=?',serviceWarranty,newId);return one('SELECT * FROM services WHERE id=?',newId);
@@ -6168,7 +6162,7 @@ function api(method, url, body) {
   if (method==='DELETE'&&p.startsWith('/api/quotations/')) return inTransaction(()=>deleteQuote(p.split('/').pop()));
   if (method==='POST'&&p.startsWith('/api/quotations/')&&p.endsWith('/convert')) return inTransaction(()=>{
     const quoteId=p.split('/')[3],quote=one('SELECT * FROM quotations WHERE id=?',quoteId); if(!quote) throw new InputError('Quotation not found.'); if(quote.invoice_id) throw new InputError('This quotation has already been converted.');
-    const items=q('SELECT product_id AS productId,item_type AS itemType,service_id AS serviceId,service_title AS serviceTitle,service_description AS serviceDescription,item_code AS itemCode,description AS productDescription,quantity,unit_price AS unitPrice,unit_cost AS unitCost,discount_percent AS discountPercent FROM quotation_items WHERE quotation_id=?',quoteId);
+    const items=q('SELECT product_id AS productId,item_type AS itemType,service_id AS serviceId,service_title AS serviceTitle,service_description AS serviceDescription,item_code AS itemCode,service_description AS productDescription,quantity,unit_price AS unitPrice,unit_cost AS unitCost,discount_percent AS discountPercent FROM quotation_items WHERE quotation_id=?',quoteId);
     const invoice=createInvoice({customerId:quote.customer_id,companyId:quote.company_id,projectKey:quote.project_key,invoiceDate:body.invoiceDate||today(),notes:quote.notes,terms:body.terms??quote.terms,discountType:'amount',discountPercent:Math.max(0,Math.round((Number(quote.discount_amount||0)-Number(one('SELECT COALESCE(SUM(discount_amount),0) AS s FROM quotation_items WHERE quotation_id=?',quoteId)?.s||0))*100)/100),taxRate:quote.tax_rate,paidAmount:body.paidAmount??0,paymentMethod:body.paymentMethod,items},quoteId,quote.project_key);
     run("UPDATE quotations SET status='accepted',invoice_id=?,updated_at=? WHERE id=?",invoice.id,now(),quoteId); return invoice;
   });
@@ -7179,6 +7173,76 @@ bootstrap=function(){const result=warrantyPreviousBootstrap();result.warranty_cl
 const warrantyPreviousFilterBootstrap=filterBootstrap;
 filterBootstrap=function(snapshot,access,actor){const visible=warrantyPreviousFilterBootstrap(snapshot,access,actor);if(!access.can(actor,'warranty_claims','view')){visible.warranty_claims=[];visible.warranty_claim_events=[];}return visible;};
 
+// Company signatures (director, engineer...). A signature is never edited in place:
+// removing one only hides it from new documents, so issued documents keep what they were signed with.
+const SIGN_PREFIX='signature:',DOC_SIGN_PREFIX='docsign:';
+function signList(){return q("SELECT value FROM app_metadata WHERE key LIKE 'signature:%'").map(row=>invoiceyParseJson(row.value,null)).filter(Boolean).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));}
+function signCheck(value){const signatureId=String(value||'');if(signatureId&&!one('SELECT value FROM app_metadata WHERE key=?',SIGN_PREFIX+signatureId))throw new InputError('Choose a saved signature, or None.');return signatureId;}
+function signOf(docId){return one('SELECT value FROM app_metadata WHERE key=?',DOC_SIGN_PREFIX+docId)?.value||'';}
+function signSet(docId,signatureId){if(signatureId)run('INSERT OR REPLACE INTO app_metadata(key,value) VALUES (?,?)',DOC_SIGN_PREFIX+docId,signatureId);else run('DELETE FROM app_metadata WHERE key=?',DOC_SIGN_PREFIX+docId);}
+// Product photos: one small picture per product, shrunk by the screen before it is sent.
+const PHOTO_PREFIX='productphoto:';
+function photoCheck(value){const photo=String(value||'');if(photo&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(photo))throw new InputError('Choose a product photo (JPG, PNG or WebP).');if(photo.length>24000)throw new InputError('The product photo is too large.');return photo;}
+function photoOf(productId){return one('SELECT value FROM app_metadata WHERE key=?',PHOTO_PREFIX+productId)?.value||'';}
+function photoSet(productId,photo){if(photo)run('INSERT OR REPLACE INTO app_metadata(key,value) VALUES (?,?)',PHOTO_PREFIX+productId,photo);else run('DELETE FROM app_metadata WHERE key=?',PHOTO_PREFIX+productId);}
+const signPreviousApi=api;
+api=function(method,url,body={}){
+  const path=url.pathname;
+  if(method==='POST'&&path==='/api/signatures'){
+    const name=required(body.name,'Name').slice(0,120),designation=required(body.designation,'Designation').slice(0,120),image=String(body.image||'');
+    if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(image))throw new InputError('Choose a signature picture (PNG, JPG or WebP).');
+    if(image.length>400000)throw new InputError('The signature picture is too large. Use a smaller picture.');
+    if(signList().filter(row=>!row.archived).length>=20)throw new InputError('You can keep up to 20 signatures. Remove one first.');
+    const signature={id:id(),name,designation,image,archived:false,createdAt:now()};
+    run('INSERT INTO app_metadata(key,value) VALUES (?,?)',SIGN_PREFIX+signature.id,JSON.stringify(signature));return signature;
+  }
+  if(method==='DELETE'&&path.startsWith('/api/signatures/')){
+    const key=SIGN_PREFIX+path.split('/').pop(),signature=invoiceyParseJson(one('SELECT value FROM app_metadata WHERE key=?',key)?.value,null);
+    if(!signature)throw new InputError('Signature not found.');
+    run('UPDATE app_metadata SET value=? WHERE key=?',JSON.stringify({...signature,archived:true}),key);return {success:true};
+  }
+  const saving=(method==='POST'&&(path==='/api/quotations'||path==='/api/invoices'))||(method==='PUT'&&/^\/api\/(quotations|invoices)\/[^/]+$/.test(path));
+  if(saving){
+    const chosen=body.signatureId===undefined?undefined:signCheck(body.signatureId),result=signPreviousApi(method,url,body);
+    if(chosen!==undefined&&result?.id)signSet(result.id,chosen);
+    return result?.id?{...result,signature_id:signOf(result.id)}:result;
+  }
+  if((method==='POST'&&path==='/api/products')||(method==='PUT'&&/^\/api\/products\/[^/]+$/.test(path))){
+    const photo=body.photo===undefined?undefined:photoCheck(body.photo),result=signPreviousApi(method,url,body);
+    if(photo!==undefined&&result?.id)photoSet(result.id,photo);
+    return result?.id?{...result,photo:photoOf(result.id)}:result;
+  }
+  const converting=method==='POST'&&/^\/api\/quotations\/[^/]+\/convert$/.test(path);
+  if(converting){
+    const quoteId=path.split('/')[3],result=signPreviousApi(method,url,body);
+    if(result?.id&&result.id!==quoteId)signSet(result.id,signOf(quoteId));
+    return result;
+  }
+  return signPreviousApi(method,url,body);
+};
+const signPreviousScope=requiredScope;
+requiredScope=function(method,path,body){if(path.startsWith('/api/signatures'))return {scope:'companies',action:'edit'};return signPreviousScope(method,path,body);};
+// Services saved earlier without a code get one by themselves, oldest first. Issued documents are not touched.
+function fillServiceCodes(){for(const row of q("SELECT id,title FROM services WHERE TRIM(COALESCE(code,''))='' ORDER BY created_at,id"))run('UPDATE services SET code=? WHERE id=?',nextServiceCode(row.title,q('SELECT title,code,created_at FROM services')),row.id);}
+const signPreviousBootstrap=bootstrap;
+bootstrap=function(){try{if(one("SELECT id FROM services WHERE TRIM(COALESCE(code,''))='' LIMIT 1"))inTransaction(()=>fillServiceCodes());}catch(error){console.error('Service codes skipped:',error.message);}const result=signPreviousBootstrap();const chosen=new Map(q("SELECT key,value FROM app_metadata WHERE key LIKE 'docsign:%'").map(row=>[row.key.slice(DOC_SIGN_PREFIX.length),row.value]));for(const table of ['quotations','invoices'])result[table]=(result[table]||[]).map(row=>({...row,signature_id:chosen.get(row.id)||''}));result.signatures=signList();const photos=new Map(q("SELECT key,value FROM app_metadata WHERE key LIKE 'productphoto:%'").map(row=>[row.key.slice(PHOTO_PREFIX.length),row.value]));result.products=(result.products||[]).map(row=>({...row,photo:photos.get(row.id)||''}));return result;};
+
+// Codes: letters from the name, then the next number after the earlier records with those letters.
+// Solar Panel Installation -> SPI-001, the next one with the same letters -> SPI-002.
+function codeLetters(title){const words=String(title||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toUpperCase().split(/[^A-Z0-9]+/).filter(word=>/^[A-Z]/.test(word));if(!words.length)return 'SRV';return words.length===1?words[0].slice(0,3):words.slice(0,4).map(word=>word[0]).join('');}
+function nextServiceCode(title,services){
+  const taken=new Set(services.map(row=>String(row.code||'').trim().toUpperCase()));
+  const numbered=services.map(row=>{const match=String(row.code||'').trim().match(/^(.*?)([-_/. ]?)(\d+)$/);return match&&match[1].length<=6&&{prefix:match[1].toUpperCase(),gap:match[2],digits:match[3],row};}).filter(Boolean).sort((a,b)=>String(a.row.created_at||'').localeCompare(String(b.row.created_at||''))||Number(a.digits)-Number(b.digits));
+  const last=numbered[numbered.length-1];
+  const fromName=item=>item.prefix.length>0&&codeLetters(item.row.title).startsWith(item.prefix);
+  // A company's own fixed start (SRV-001, SRV-002) is kept once at least two records use it.
+  const house=last&&!fromName(last)&&numbered.filter(item=>item.prefix===last.prefix&&!fromName(item)).length>1;
+  const prefix=house?last.prefix:codeLetters(title),same=numbered.filter(item=>item.prefix===prefix);
+  const style=same[same.length-1]||last,gap=style?style.gap:'-',width=style?style.digits.length:3;
+  let number=same.reduce((max,item)=>Math.max(max,Number(item.digits)),0),code;
+  do{number++;code=prefix+gap+String(number).padStart(width,'0');}while(taken.has(code.toUpperCase()));
+  return code;
+}
 ;// ./android/runtime/entry.mjs
 
 
