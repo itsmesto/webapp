@@ -38,3 +38,15 @@ html[data-lang=en] li[data-l=en],html[data-lang=si] li[data-l=si]{display:list-i
 @media print{.top,.cta,.toc{display:none}}
 
 button.cta{border:0;font:inherit;font-weight:800;cursor:pointer}
+/* 2026-12-24: hidden buttons stay hidden; pages follow the dark theme chosen in the app. */
+[hidden]{display:none!important}
+[data-theme="dark"]{--ink:#e3efe9;--muted:#a9bbb3;--mint:#1b2b25;--line:#2b3a36;--bg:#111816;color-scheme:dark}
+[data-theme="dark"] a{color:#6fd3b5}
+[data-theme="dark"] .top,[data-theme="dark"] .back,[data-theme="dark"] .langs button:not(.on),[data-theme="dark"] section.card,[data-theme="dark"] .links a,[data-theme="dark"] .cta.ghost{background:#16211d}
+[data-theme="dark"] .tile,[data-theme="dark"] details,[data-theme="dark"] figure img{background:#1a2722}
+[data-theme="dark"] h2{color:#6fd3b5}
+[data-theme="dark"] .cta.ghost{color:#6fd3b5!important;border-color:#6fd3b5}
+[data-theme="dark"] .hero .cta.ghost{background:transparent;color:#fff!important;border-color:#fff}
+[data-theme="dark"] section.card{box-shadow:none}
+.dl-tester{margin:12px 0 0;font-size:15px}
+[data-theme="dark"] .dl-detect{background:#1b2b25;border-color:#2f5a4c}

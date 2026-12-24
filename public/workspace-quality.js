@@ -44,7 +44,7 @@
       if(!button.hasAttribute('aria-label'))button.setAttribute('aria-label',title);
       if(q('.workspace-action-label',button)||button.textContent.trim().length>3)return;
       const label=document.createElement('span');label.className='workspace-action-label';
-      label.textContent=action.startsWith('edit-')?'Edit':action.startsWith('delete-')?'Remove':action.startsWith('print-')?'Open':action.includes('history')?'History':action==='stock-adjust'?'Adjust':action==='record-payment'?'Payment':action==='convert-quote'?'To invoice':'Open';
+      label.textContent=action.startsWith('edit-')?'Edit':action.startsWith('delete-')?'Remove':action.startsWith('print-')?'Open':action.includes('history')?'History':action==='stock-adjust'?'Adjust':action==='record-payment'?'Payment':action==='convert-quote'?'To invoice':action==='new-repair-intake'?'Warranty':'Open';
       button.append(label);
     });
   }
@@ -91,7 +91,7 @@
     admin:'admin administrator control panel accounts users',settings:'settings company profile language sound notifications',about:'about software version help'
   };
   const screenSearchText=value=>String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-  const screenLinks=()=>all('.sidebar .primary-nav a.nav-item');
+  const screenLinks=()=>all('.sidebar .primary-nav a.nav-item, .sidebar .sidebar-bottom a.nav-item[data-view]');
   const matchingScreens=()=>screenLinks().filter(link=>!link.closest('[hidden]')&&!link.classList.contains('workspace-nav-hidden'));
   function filterNavigation(){
     const nav=q('.primary-nav'),input=q('#workspaceNavSearch');if(!nav||!input)return;
@@ -178,7 +178,7 @@
       if(event.isComposing)return;
       if(event.key==='Escape'){event.preventDefault();clearNavigationSearch();return;}
       if(event.key==='Enter'||event.key==='ArrowDown'){
-        event.preventDefault();const link=matchingScreens()[0];if(!link)return;
+        event.preventDefault();const found=matchingScreens(),wanted=screenSearchText(event.target.value),label=l=>screenSearchText(l.querySelector('span:not(.nav-icon):not(.nav-count)')?.textContent||l.textContent);const link=found.find(l=>l.dataset.view===wanted||label(l)===wanted)||found.find(l=>label(l).startsWith(wanted))||found[0];if(!link)return;
         if(event.key==='ArrowDown'){link.focus();return;}
         if(!event.target.value.trim())return;
         clearNavigationSearch();event.target.blur();link.click();return;

@@ -4838,6 +4838,7 @@ const otpDigitsForPurpose=purpose=>purpose==='registration'?6:OTP_DIGITS;
 const OTP_TTL_MS=5*60*1000;
 const OTP_RESEND_COOLDOWN_MS=60*1000;
 const OTP_MAX_ATTEMPTS=5;
+const SESSION_HOURS=24*30,ADMIN_SESSION_HOURS=2;
 const protectedAdmin=user=>!!user?.active&&String(user.username||'').toLowerCase()===ADMIN_ACCESS_USERNAME;
 const normalizedBankDetails=value=>({bankName:String(value?.bankName??value?.bank_name??'').trim(),bankBranch:String(value?.bankBranch??value?.bank_branch??'').trim(),accountHolder:String(value?.accountHolder??value?.account_holder??'').trim(),bankAccountNumber:String(value?.bankAccountNumber??value?.bank_account_number??'').trim()});
 const bankChangeSubject=(actor,companyId,value)=>'bank-change:'+actor.userId+':'+companyId+':'+createHash('sha256').update(JSON.stringify(normalizedBankDetails(value))).digest('hex');
@@ -4874,7 +4875,7 @@ class AccessControl {
  all(sql,...args){return this.db.prepare(sql).all(...args)}
  run(sql,...args){return this.db.prepare(sql).run(...args)}
  txn(fn){this.db.exec('BEGIN IMMEDIATE');try{const r=fn();this.db.exec('COMMIT');return r}catch(e){this.db.exec('ROLLBACK');throw e}}
- cookie(token){const crossSite=process.env.INVOICEY_HOSTED==='1',secure=crossSite&&process.env.INVOICEY_COOKIE_SECURE!=='0';return 'invoicey_session='+encodeURIComponent(token)+'; Path=/; HttpOnly; SameSite='+(secure?'None':'Lax')+(secure?'; Secure':'')+'; Max-Age=43200'}
+ cookie(token,maxAge=43200){const crossSite=process.env.INVOICEY_HOSTED==='1',secure=crossSite&&process.env.INVOICEY_COOKIE_SECURE!=='0';return 'invoicey_session='+encodeURIComponent(token)+'; Path=/; HttpOnly; SameSite='+(secure?'None':'Lax')+(secure?'; Secure':'')+'; Max-Age='+maxAge}
  clearCookie(){const crossSite=process.env.INVOICEY_HOSTED==='1',secure=crossSite&&process.env.INVOICEY_COOKIE_SECURE!=='0';return 'invoicey_session=; Path=/; HttpOnly; SameSite='+(secure?'None':'Lax')+(secure?'; Secure':'')+'; Max-Age=0'}
  parseCookie(req){const value=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('invoicey_session='));if(!value)return '';try{return decodeURIComponent(value.slice(17))}catch{return ''}}
   allowedRate(req,key,max=8){const ip=String(req.socket?.remoteAddress||'local')+':'+key,now=Date.now(),entry=this.rate.get(ip)||{start:now,count:0};if(now-entry.start>900000){entry.start=now;entry.count=0}entry.count++;this.rate.set(ip,entry);return entry.count<=max}
@@ -4889,7 +4890,7 @@ class AccessControl {
    const digits=otpDigitsForPurpose(purpose),code=String(parseInt(crypto_randomBytes(4).toString('hex'),16)%(10**digits)).padStart(digits,'0'),salt=crypto_randomBytes(16).toString('hex'),at=this.now();
    this.run('DELETE FROM auth_email_otps WHERE expires_at<=?',at);
    this.run('INSERT INTO auth_email_otps(subject,purpose,email,salt,code_hash,attempts,expires_at,created_at) VALUES(?,?,?,?,?,0,?,?) ON CONFLICT(subject,purpose) DO UPDATE SET email=excluded.email,salt=excluded.salt,code_hash=excluded.code_hash,attempts=0,expires_at=excluded.expires_at,created_at=excluded.created_at',subject,purpose,email,salt,access_control_scrypt(code,salt),new Date(Date.now()+OTP_TTL_MS).toISOString(),at);
-   try{await globalThis.INVOICEY_SEND_EMAIL({to:email,code,purpose})}catch(error){this.run('DELETE FROM auth_email_otps WHERE subject=? AND purpose=?',subject,purpose);throw Object.assign(new Error('The email could not be sent. Check the server email settings and try again.'),{status:503,publicMessage:'The email could not be sent. Check the server email settings and try again.'})}
+   try{await globalThis.INVOICEY_SEND_EMAIL({to:email,code,purpose})}catch(error){try{console.error('[otp] email for '+purpose+' could not be sent: '+String(error?.code||'')+' '+String(error?.response||error?.message||'').replace(/\s+/g,' ').slice(0,300))}catch{}this.run('DELETE FROM auth_email_otps WHERE subject=? AND purpose=?',subject,purpose);throw Object.assign(new Error('The email could not be sent. Check the server email settings and try again.'),{status:503,publicMessage:'The email could not be sent. Check the server email settings and try again.'})}
   }
   verifyEmailOtp(subject,purpose,email,code){
    const row=this.scalar('SELECT * FROM auth_email_otps WHERE subject=? AND purpose=? AND email=?',subject,purpose,email);
@@ -4932,12 +4933,12 @@ class AccessControl {
   const assigned=this.primaryMembership(session.user_id);
   if(!isSuper&&(!assigned?.active||!assigned.enabled||assigned.id!==session.active_company_id)){this.run('DELETE FROM sessions WHERE token_hash=?',hash);return null;}
   if(isSuper&&session.active_company_id){this.run('UPDATE sessions SET active_company_id=NULL WHERE token_hash=?',hash);session.active_company_id=null;}
-  this.run('UPDATE sessions SET expires_at=?,last_seen=? WHERE token_hash=?',new Date(Date.now()+(isSuper?2:12)*3600000).toISOString(),this.now(),hash);
+  this.run('UPDATE sessions SET expires_at=?,last_seen=? WHERE token_hash=?',new Date(Date.now()+(isSuper?ADMIN_SESSION_HOURS:SESSION_HOURS)*3600000).toISOString(),this.now(),hash);
   const membership=session.active_company_id?this.scalar('SELECT active,role FROM memberships WHERE company_id=? AND user_id=?',session.active_company_id,session.user_id):null;
   if(session.active_company_id&&!session.is_super&&(!membership?.active||!this.scalar('SELECT enabled FROM companies WHERE id=?',session.active_company_id)?.enabled))return null;
   return {userId:session.user_id,username:session.username,displayName:session.display_name,isSuper,role:isSuper?'super_admin':membership?.role,activeCompanyId:session.active_company_id,sessionHash:hash};
  }
- createSession(userId,companyId,req=null,platformVerified=false){const token=crypto_randomBytes(32).toString('base64url'),hash=createHash('sha256').update(token).digest('hex'),at=this.now(),agent=String(req?.headers?.['user-agent']||'').slice(0,300),ip=String(req?.socket?.remoteAddress||'').slice(0,120);this.run('INSERT INTO sessions(token_hash,user_id,active_company_id,expires_at,created_at,last_seen,user_agent,ip_address,admin_verified_at) VALUES(?,?,?,?,?,?,?,?,?)',hash,userId,companyId,new Date(Date.now()+(platformVerified?2:12)*3600000).toISOString(),at,at,agent,ip,platformVerified?at:'');return {token,hash}}
+ createSession(userId,companyId,req=null,platformVerified=false){const token=crypto_randomBytes(32).toString('base64url'),hash=createHash('sha256').update(token).digest('hex'),at=this.now(),agent=String(req?.headers?.['user-agent']||'').slice(0,300),ip=String(req?.socket?.remoteAddress||'').slice(0,120);this.run('INSERT INTO sessions(token_hash,user_id,active_company_id,expires_at,created_at,last_seen,user_agent,ip_address,admin_verified_at) VALUES(?,?,?,?,?,?,?,?,?)',hash,userId,companyId,new Date(Date.now()+(platformVerified?ADMIN_SESSION_HOURS:SESSION_HOURS)*3600000).toISOString(),at,at,agent,ip,platformVerified?at:'');return {token,hash}}
  actorUser(id){return this.scalar('SELECT id AS userId,username,display_name AS displayName,is_super AS isSuper FROM users WHERE id=?',id)}
  isPlatformUser(user){return String(user?.username||'').toLowerCase()===ADMIN_ACCESS_USERNAME}
  async handleApi(req,url,body){
@@ -4949,7 +4950,7 @@ class AccessControl {
   if(m==='PUT'&&/^\/api\/admin\/users\/[^/]+$/.test(p)&&body.resetPassword&&String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
   if(m==='POST'&&p==='/api/admin/companies'&&body.admin?.password&&String(body.admin.password)!==String(body.admin.passwordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
   if(process.env.INVOICEY_HOSTED==='1'&&m==='POST'&&['/api/auth/setup','/api/auth/signup','/api/admin/companies'].includes(p)&&body.backupDir)throw Object.assign(new Error('Hosted company storage is assigned by the server.'),{status:400});
-  if(m==='GET'&&p==='/api/auth/status')return {body:{...this.status(this.authenticate(req)),securityVersion:'20261022-private-accounts-1'}};
+  if(m==='GET'&&p==='/api/auth/status'){const current=this.authenticate(req);return {body:{...this.status(current),securityVersion:'20261022-private-accounts-1'},...(current&&!current.isSuper?{cookie:this.cookie(this.parseCookie(req),SESSION_HOURS*3600)}:{})};}
    if(m==='POST'&&p==='/api/auth/email-otp/request'){
     if(!this.emailOtpReady())throw Object.assign(new Error('Email verification is not configured on this server yet.'),{status:503,publicMessage:'Email verification is not configured on this server yet.'});
     const purpose=String(body.purpose||'');
@@ -4971,7 +4972,7 @@ class AccessControl {
      const username=adminUsername(body.username),password=String(body.password||''),user=this.scalar('SELECT * FROM users WHERE username=?',username),dummySalt='0123456789abcdef0123456789abcdef';
      if(!this.allowedRate(req,'admin-login-request:'+username,3))throw Object.assign(new Error('Too many code requests. Wait 15 minutes before trying again.'),{status:429});
      const hash=access_control_scrypt(password,user?.password_salt||dummySalt),expected=user?.password_hash||access_control_scrypt('__invalid-admin-password__',dummySalt),matches=timingSafeEqual(access_control_Buffer.from(hash,'hex'),access_control_Buffer.from(expected,'hex'));
-     if(matches&&user?.active&&protectedAdmin(user))await this.sendEmailOtp(req,{subject:user.id,purpose,email:ADMIN_ACCESS_EMAIL});
+     if(matches&&user?.active&&protectedAdmin(user))await this.sendEmailOtp(req,{subject:user.id,purpose,email:ADMIN_ACCESS_EMAIL});else{try{console.error('[otp] admin-login code NOT sent: '+(!user?'no user named '+JSON.stringify(username.slice(0,40)):!matches?'wrong password':!user.active?'account inactive':'not the platform administrator'))}catch{}throw Object.assign(new Error('Administrator username or password is incorrect. No code was sent.'),{status:401});}
      return {body:{success:true,message:'If the administrator details are valid, a one-time code was sent to the administrator email.'}};
     }
     if(purpose==='admin-user'||purpose==='company-admin'){
@@ -5046,7 +5047,7 @@ class AccessControl {
      if(hasSeparateSuper){this.run('INSERT INTO users(id,username,display_name,password_salt,password_hash,recovery_salt,recovery_hash,active,is_super,created_at,updated_at,email,email_verified) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',superUserId,superUsername,superDisplayName,superSalt,access_control_scrypt(superPassword,superSalt),superRecovery.salt,superRecovery.hash,1,1,at,at,'',0);}
     const actor={userId,username,displayName,isSuper:false};this.auditRow(actor,companyId,'setup.completed');if(hasSeparateSuper)this.auditRow({userId:superUserId,username:superUsername,displayName:superDisplayName,isSuper:true},companyId,'super_admin.created');
    })}catch(error){throw error}
-   const session=this.createSession(userId,companyId);return {body:{success:true,setupRequired:false,authenticated:true,user:{id:userId,username,displayName,isSuper:false,role:'company_admin'},company:{id:companyId,name},companies:[{id:companyId,name}],permissions:rolePermissions('company_admin'),superUsername:hasSeparateSuper?superUsername:''},cookie:this.cookie(session.token)};
+   const session=this.createSession(userId,companyId);return {body:{success:true,setupRequired:false,authenticated:true,user:{id:userId,username,displayName,isSuper:false,role:'company_admin'},company:{id:companyId,name},companies:[{id:companyId,name}],permissions:rolePermissions('company_admin'),superUsername:hasSeparateSuper?superUsername:''},cookie:this.cookie(session.token,SESSION_HOURS*3600)};
   }
   if(m==='POST'&&p==='/api/auth/signup'){
    if(!this.scalar('SELECT id FROM users LIMIT 1'))throw Object.assign(new Error('Complete first-time setup before creating another account.'),{status:409});
@@ -5068,20 +5069,20 @@ class AccessControl {
    const companyId=randomUUID(),userId=randomUUID(),at=this.now(),passwordSalt=crypto_randomBytes(16).toString('hex'),recovery=inertRecovery(),backupDir=runtime_path.join(this.dataRoot,companyId,'backups'),dataPath=runtime_path.join(this.dataRoot,companyId,'business.sqlite'),roleLimits={company_admin:2,accountant:3,salesperson:10,storekeeper:10,manager:10,custom:10},modules=Object.fromEntries(scopes.map(s=>[s,true])),company={id:companyId,name,profile:{...profile,name},dataPath,backupDir,user_limit:15,role_limits:roleLimits,modules,enabled:1};
    mkdirSync(runtime_path.dirname(dataPath),{recursive:true});mkdirSync(backupDir,{recursive:true});this.onCompanyCreate(company,{isInitial:false});
     this.txn(()=>{this.run('INSERT INTO companies VALUES(?,?,?,?,?,?,?,?,?,?,?)',companyId,name,JSON.stringify(company.profile),dataPath,backupDir,1,15,JSON.stringify(roleLimits),JSON.stringify(modules),at,at);this.run('DELETE FROM auth_email_otps WHERE subject=? AND purpose=?',accountEmail,'registration');this.run('INSERT INTO users(id,username,display_name,password_salt,password_hash,recovery_salt,recovery_hash,active,is_super,created_at,updated_at,email,email_verified) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',userId,username,displayName,passwordSalt,access_control_scrypt(password,passwordSalt),recovery.salt,recovery.hash,1,0,at,at,accountEmail,1);this.run('INSERT INTO memberships VALUES(?,?,?,?,?,?,?)',companyId,userId,'company_admin',1,JSON.stringify(rolePermissions('company_admin')),at,at);const actor={userId,username,displayName,isSuper:false};this.auditRow(actor,companyId,'auth.signup');this.auditRow(actor,companyId,'company.created',name)});
-   const session=this.createSession(userId,companyId);return {body:{success:true,setupRequired:false,authenticated:true,user:{id:userId,username,displayName,isSuper:false,role:'company_admin'},company:{id:companyId,name},companies:[{id:companyId,name}],permissions:rolePermissions('company_admin')},cookie:this.cookie(session.token)};
+   const session=this.createSession(userId,companyId);return {body:{success:true,setupRequired:false,authenticated:true,user:{id:userId,username,displayName,isSuper:false,role:'company_admin'},company:{id:companyId,name},companies:[{id:companyId,name}],permissions:rolePermissions('company_admin')},cookie:this.cookie(session.token,SESSION_HOURS*3600)};
   }
   if(m==='POST'&&p==='/api/auth/login'){
    if(!this.allowedRate(req,'login:'+String(body.username||'').toLowerCase()))throw Object.assign(new Error('Too many login attempts. Wait 15 minutes before trying again.'),{status:429});
-   const username=String(body.username||'').trim().toLowerCase(),user=this.scalar('SELECT * FROM users WHERE username=?',username);
+   const username=String(body.username||'').trim().toLowerCase(),user=this.scalar('SELECT * FROM users WHERE username=?',username)||(username.includes('@')?this.scalar('SELECT * FROM users WHERE lower(email)=? AND email_verified=1',username):undefined);
    const dummySalt='0123456789abcdef0123456789abcdef';const matches=user&&user.active&&timingSafeEqual(access_control_Buffer.from(access_control_scrypt(String(body.password||''),user.password_salt),'hex'),access_control_Buffer.from(user.password_hash,'hex'));
    if(!matches){access_control_scrypt(String(body.password||''),dummySalt);const failures=this.recordFailedLogin(req,username);if(failures===4&&user?.active&&user.email_verified&&validEmail(user.email)&&this.emailOtpReady()){try{await this.sendEmailOtp(req,{subject:user.id,purpose:'password-reset',email:user.email});}catch{}}const message=failures>=4?'Four failed sign-in attempts reached. Use “Forgot password?” to reset securely with the one-time code sent to your verified email.':'Username or password is incorrect.';throw Object.assign(new Error(message),{status:401})}
-   this.clearFailedLogin(req,username);
+   this.clearFailedLogin(req,username);this.rate.delete(String(req.socket?.remoteAddress||'local')+':login:'+String(body.username||'').toLowerCase());
    if(protectedAdmin(user))throw Object.assign(new Error('Administrator sign-in requires Admin Access and the one-time code sent to the administrator email.'),{status:403});
    const companies=this.userCompanies(user.id),company=companies[0]||null;
    if(!company)throw Object.assign(new Error('Your company account is inactive. Contact your company administrator.'),{status:403});
    if(body.companyId&&body.companyId!==company.id)throw Object.assign(new Error('This account belongs to a different company. Sign in with that company’s own account.'),{status:403});
    const actor={userId:user.id,username:user.username,displayName:user.display_name,isSuper:false};
-   const ses=this.createSession(user.id,company?.id||null);this.auditRow(actor,company?.id,'auth.login');return {body:{...this.status({...actor,activeCompanyId:company?.id||null}),success:true},cookie:this.cookie(ses.token)};
+   const ses=this.createSession(user.id,company?.id||null);this.auditRow(actor,company?.id,'auth.login');return {body:{...this.status({...actor,activeCompanyId:company?.id||null}),success:true},cookie:this.cookie(ses.token,SESSION_HOURS*3600)};
   }
   const actor=this.authenticate(req);
    if(m==='POST'&&p==='/api/auth/email/confirm'){
@@ -5441,9 +5442,10 @@ function backupSchema(){
 function createCurrentWorkbook(){const schema=backupSchema(),tables=Object.fromEntries(schema.map(table=>[table.name,q('SELECT * FROM \"'+table.name+'\"')]));return createBackupWorkbook(tables,schema,{appVersion:'2.0.1',companyId:currentTenant()?.company?.id||'legacy',companyName:currentTenant()?.company?.name||'Company'});}
 function retainBackup(sourcePath,prefix=safeName(currentTenant()?.company?.name||'Company')+'-automatic'){
   const archiveDir=tenantArchivePath();mkdirSync(archiveDir,{recursive:true});
+  if(prefix.endsWith('-automatic')&&speedRecentAutomaticCopy(archiveDir,prefix))return runtime_path.join(archiveDir,speedRecentAutomaticCopy(archiveDir,prefix));
   const stamp=new Date().toISOString().replace(/[:.]/g,'-');
   const file=runtime_path.join(archiveDir,prefix+'-'+stamp+'-'+randomUUID().slice(0,8)+'.invoicey-backup');
-  writeFileSync(file,readFileSync(sourcePath),{flag:'wx'});
+  if(!speedCopyFile(sourcePath,file))writeFileSync(file,readFileSync(sourcePath),{flag:'wx'});
   const old=readdirSync(archiveDir).filter(name=>name.toLowerCase().endsWith('.invoicey-backup'))
     .map(name=>({name,modified:statSync(runtime_path.join(archiveDir,name)).mtimeMs})).sort((a,b)=>b.modified-a.modified);
   for(const candidate of old.slice(30))try{unlinkSync(runtime_path.join(archiveDir,candidate.name));}catch{}
@@ -5482,7 +5484,7 @@ function scheduleAutomaticBackup(){
     if(!accessControl.companyConfig(companyId))return;
     try{databaseContext.run(store,()=>writeAutomaticBackup());}
     catch(error){console.error('The debounced automatic account backup could not be updated:',error.message);}
-  },1000);
+  },SPEED_BACKUP_DELAY_MS);
   automaticBackupTimers.set(companyId,timer);
 }
 function archiveCurrentBackup(){return writeAutomaticBackup()&&retainBackup(tenantBackupPath(),'before-restore');}
@@ -5974,31 +5976,54 @@ function profitPurchaseUnitCost(productId,invoiceDate=''){
 }
 function profitInvoiceLineCost(line,invoice){
   const stored=Number(line.unit_cost),selling=Number(line.unit_price)||0,isService=line.item_type==='service';
-  const fallback=isService?(()=>{const row=one('SELECT unit_cost FROM services WHERE id=?',line.service_id),cost=Number(row?.unit_cost);return Number.isFinite(cost)&&cost>0?{unitCost:cost,source:'Service delivery cost'}:null;})():profitPurchaseUnitCost(line.product_id,invoice?.invoice_date);
-  const valid=Number.isFinite(stored)&&stored>0,sameAsSelling=valid&&selling>0&&Math.abs(stored-selling)<0.005;
+  // 2026-12-14: a service's price is never its cost. A service cost equal to the line price or the service's own
+  // price is a copied price, so the service costs 0 here and its real costs come from the linked expenses.
+  const mirror=(cost,price)=>price>0&&Math.abs(cost-price)<0.005;
+  const fallback=isService?(()=>{const row=one('SELECT unit_cost,unit_price FROM services WHERE id=?',line.service_id),cost=Number(row?.unit_cost);return Number.isFinite(cost)&&cost>0&&!mirror(cost,selling)&&!mirror(cost,Number(row?.unit_price)||0)?{unitCost:cost,source:'Service delivery cost'}:null;})():profitPurchaseUnitCost(line.product_id,invoice?.invoice_date);
+  const valid=Number.isFinite(stored)&&stored>0,sameAsSelling=valid&&mirror(stored,selling);
   if(valid&&!sameAsSelling)return {unitCost:stored,known:true};
   if(fallback)return {unitCost:fallback.unitCost,known:true};
+  if(isService)return {unitCost:0,known:true};
   return {unitCost:0,known:false};
 }
+// 2026-12-14: company charge methods. 'percentage' = % of project profit, 'fixed' = amount,
+// 'revenue_after_commission' = % of (project revenue - commission expenses). Always capped at the positive profit.
+const profitIsCommissionExpense=expense=>/commission|කොමිස්/i.test(String(expense?.category||'')+' '+String(expense?.description||''));
+function profitCompanyCharge(config,profit,revenue,commission){const positive=Math.max(0,profit),value=Number(config?.value)||0;const raw=config?.mode==='fixed'?value:config?.mode==='revenue_after_commission'?Math.max(0,revenue-commission)*value/100:positive*value/100;return Math.min(positive,raw);}
 function profitInvoiceStats(invoice){
   const lines=q('SELECT * FROM invoice_items WHERE invoice_id=?',invoice.id),lineDiscounts=lines.reduce((sum,line)=>sum+Number(line.discount_amount||0),0),documentDiscount=Math.max(0,Number(invoice.discount_amount||0)-lineDiscounts),lineNetTotal=lines.reduce((sum,line)=>sum+Number(line.line_total||0)-Number(line.discount_amount||0),0);
   let sales=0,directCost=0,missing=0;
   for(const line of lines){const lineNet=Math.max(0,Number(line.line_total||0)-Number(line.discount_amount||0)),share=lineNetTotal>0?documentDiscount*lineNet/lineNetTotal:(lines.length?documentDiscount/lines.length:0),lineSales=Math.max(0,lineNet-share),cost=profitInvoiceLineCost(line,invoice);sales+=lineSales;if(cost.known)directCost+=(Number(line.quantity)||0)*cost.unitCost;else missing++;}
   return {sales,directCost,missing};
 }
+// Same project split as the project screen and Loss Coverage: saved allocations first, otherwise the
+// projects of the linked invoices/proformas, split evenly in cents. (New expenses never get a project_key,
+// so storedExpenseAllocations alone treated every invoice-linked expense as an unlinked overhead.)
+function profitExpenseAllocations(expense){
+  const saved=storedExpenseAllocations(expense);if(saved.length)return saved;
+  const keys=[...new Set([...storedExpenseInvoices(expense).map(invoiceId=>one('SELECT project_key FROM invoices WHERE id=?',invoiceId)?.project_key),...invoiceyExpenseProformaIds(expense.id).map(quoteId=>one('SELECT project_key FROM quotations WHERE id=?',quoteId)?.project_key)].filter(Boolean))];
+  if(!keys.length)return [];const total=Math.round((Number(expense.amount)||0)*100);
+  return keys.map((key,index)=>({project_key:key,amount:(Math.floor(total/keys.length)+(index<total%keys.length?1:0))/100}));
+}
 function createProfitShares(data) {
   const start=required(data.periodStart,'Period start'),end=required(data.periodEnd,'Period end'); if (end<start) throw new InputError('Period end must be on or after period start.');
   const partners=q('SELECT * FROM partners'); if (!partners.length) throw new InputError('Add a partner before calculating profit shares.');
   const allocated=partners.reduce((sum,p)=>sum+Number(p.share_percent),0);if(allocated>100)throw new InputError(`Partner percentages add up to ${allocated}%. Reduce them to 100% or less before calculating shares.`);
-  const invoices=q('SELECT * FROM invoices WHERE invoice_date BETWEEN ? AND ?',start,end),projectProfit=new Map();let revenue=0,directCost=0;
-  for(const invoice of invoices){const stats=profitInvoiceStats(invoice);revenue+=stats.sales;directCost+=stats.directCost;const key=invoice.project_key||'';projectProfit.set(key,(projectProfit.get(key)||0)+stats.sales-stats.directCost);}
-  const expenses=q('SELECT * FROM expenses WHERE expense_date BETWEEN ? AND ?',start,end);for(const expense of expenses)for(const allocation of storedExpenseAllocations(expense))projectProfit.set(allocation.project_key,(projectProfit.get(allocation.project_key)||0)-Number(allocation.amount||0));
-  const basis=revenue-directCost-expenses.reduce((sum,expense)=>sum+Number(expense.amount||0),0);
-  const lossLedger=lcRead(),lossView=lcView(lossLedger);let companyRetained=0;for(const [key,profit] of projectProfit){const config=lossLedger.charges[key]||{mode:'percentage',value:projectCompanyShare(key)};companyRetained+=Math.min(Math.max(0,profit),config.mode==='fixed'?Number(config.value):Math.max(0,profit)*Number(config.value)/100);}
+  const invoices=q('SELECT * FROM invoices WHERE invoice_date BETWEEN ? AND ?',start,end),projectProfit=new Map(),projectRevenue=new Map(),projectCommission=new Map();let revenue=0,directCost=0;
+  for(const invoice of invoices){const stats=profitInvoiceStats(invoice);revenue+=stats.sales;directCost+=stats.directCost;const key=invoice.project_key||'';projectProfit.set(key,(projectProfit.get(key)||0)+stats.sales-stats.directCost);projectRevenue.set(key,(projectRevenue.get(key)||0)+stats.sales);}
+  const expenses=q('SELECT * FROM expenses WHERE expense_date BETWEEN ? AND ?',start,end);for(const expense of expenses)for(const allocation of profitExpenseAllocations(expense)){projectProfit.set(allocation.project_key,(projectProfit.get(allocation.project_key)||0)-Number(allocation.amount||0));if(profitIsCommissionExpense(expense))projectCommission.set(allocation.project_key,(projectCommission.get(allocation.project_key)||0)+Number(allocation.amount||0));}
+  const totalExpenses=expenses.reduce((sum,expense)=>sum+Number(expense.amount||0),0),allocatedExpenses=expenses.reduce((sum,expense)=>sum+profitExpenseAllocations(expense).reduce((t,a)=>t+Number(a.amount||0),0),0);
+  const basis=revenue-directCost-totalExpenses,overheads=Math.max(0,Math.round((totalExpenses-allocatedExpenses)*100)/100);
+  // Profit model (2026-12-14): company charges are company income. Company overheads (expenses not linked to a project)
+  // are paid from that income first; only overheads larger than the company charges reduce the investor pool.
+  // Partner/investor shares are a company expense taken from the pool that remains after company charges.
+  const lossLedger=lcRead(),lossView=lcView(lossLedger);let companyCharges=0;for(const [key,profit] of projectProfit){if(!key)continue;const config=lossLedger.charges[key]||{mode:'percentage',value:projectCompanyShare(key)};companyCharges+=profitCompanyCharge(config,profit,projectRevenue.get(key)||0,projectCommission.get(key)||0);}
   const distributionRecovery=lossView.recoveries.filter(row=>row.source==='distributable'&&!row.reversedAt&&row.createdAt.slice(0,10)>=start&&row.createdAt.slice(0,10)<=end&&lcValid(lossLedger.confirmations.find(item=>item.id===row.confirmationId)||{},lossLedger)).reduce((sum,row)=>sum+row.amount/100,0);
-  companyRetained=Math.round(companyRetained*100)/100;const distributable=Math.max(0,Math.round((Number(basis)-companyRetained-distributionRecovery)*100)/100);
-  for (const p of partners) run('INSERT OR REPLACE INTO profit_shares VALUES (?,?,?,?,?,?,?,?)',id(),p.id,start,end,distributable,p.share_percent,distributable*p.share_percent/100,now());
-  return { totalNetProfit:Number(basis),companyRetained,profitBasis:distributable,shares:q('SELECT ps.*,p.name AS partner_name FROM profit_shares ps JOIN partners p ON p.id=ps.partner_id WHERE period_start=? AND period_end=?',start,end) };
+  companyCharges=Math.round(companyCharges*100)/100;const overheadsFromCharges=Math.min(overheads,companyCharges),overheadsFromInvestors=Math.round((overheads-overheadsFromCharges)*100)/100;
+  const distributable=Math.max(0,Math.round((Number(basis)+overheadsFromCharges-companyCharges-distributionRecovery)*100)/100);
+  for (const p of partners) run('INSERT OR REPLACE INTO profit_shares VALUES (?,?,?,?,?,?,?,?)',id(),p.id,start,end,distributable,p.share_percent,Math.round(distributable*p.share_percent)/100,now());
+  const investorShares=Math.round(partners.reduce((sum,p)=>sum+distributable*Number(p.share_percent)/100,0)*100)/100;
+  return { totalNetProfit:Number(basis),companyCharges,companyRetained:companyCharges,overheads,overheadsFromCharges,overheadsFromInvestors,distributionRecovery,profitBasis:distributable,investorShares,companyNetProfit:Math.round((Number(basis)-investorShares)*100)/100,shares:q('SELECT ps.*,p.name AS partner_name FROM profit_shares ps JOIN partners p ON p.id=ps.partner_id WHERE period_start=? AND period_end=?',start,end) };
 }
 
 function cleanupProject(projectKey){
@@ -6810,9 +6835,9 @@ function lcProjectFacts(key,ledger){
   const project=one('SELECT * FROM projects WHERE project_key=?',key);if(!project)throw new InputError('Project not found.');
   const invoices=q('SELECT * FROM invoices WHERE project_key=? ORDER BY id',key);let revenue=0,cost=0,missing=0;const evidence=[];
   for(const invoice of invoices){const stats=profitInvoiceStats(invoice),paid=Number(one('SELECT COALESCE(SUM(amount),0) AS amount FROM payments WHERE invoice_id=?',invoice.id).amount);revenue+=lcCents(stats.sales);cost+=lcCents(stats.directCost);missing+=stats.missing;evidence.push({id:invoice.id,total:lcCents(invoice.total),revenue:lcCents(stats.sales),cost:lcCents(stats.directCost),missing:stats.missing,paid:lcCents(paid)});}
-  let expenses=0;const expenseEvidence=[];
-  for(const info of lcExpenseInfo()){const expense=info.expense,saved=info.saved;let value=0;if(saved.length)value=saved.filter(row=>row.project_key===key).reduce((sum,row)=>sum+lcCents(row.amount),0);else{const keys=info.keys();const index=keys.indexOf(key),total=lcCents(expense.amount);if(index>=0)value=Math.floor(total/keys.length)+(index<total%keys.length?1:0);}if(value){expenses+=value;expenseEvidence.push({id:expense.id,amount:value});}}
-  const profit=revenue-cost-expenses,config=ledger.charges[key]||{mode:'percentage',value:projectCompanyShare(key)},positive=Math.max(0,profit),company=Math.min(positive,config.mode==='fixed'?lcCents(config.value):Math.round(positive*Number(config.value)/100));
+  let expenses=0,commission=0;const expenseEvidence=[];
+  for(const info of lcExpenseInfo()){const expense=info.expense,saved=info.saved;let value=0;if(saved.length)value=saved.filter(row=>row.project_key===key).reduce((sum,row)=>sum+lcCents(row.amount),0);else{const keys=info.keys();const index=keys.indexOf(key),total=lcCents(expense.amount);if(index>=0)value=Math.floor(total/keys.length)+(index<total%keys.length?1:0);}if(value){expenses+=value;if(profitIsCommissionExpense(expense))commission+=value;expenseEvidence.push({id:expense.id,amount:value});}}
+  const profit=revenue-cost-expenses,config=ledger.charges[key]||{mode:'percentage',value:projectCompanyShare(key)},positive=Math.max(0,profit),company=Math.min(positive,config.mode==='fixed'?lcCents(config.value):config.mode==='revenue_after_commission'?Math.round(Math.max(0,revenue-commission)*Number(config.value)/100):Math.round(positive*Number(config.value)/100));
   return {kind:'project',key,title:project.title||key,invoices:evidence,revenue,cost,expenses,profit,company,distributable:positive-company,missing,fullyPaid:invoices.length>0&&evidence.every(row=>row.paid>=row.total),signature:JSON.stringify({invoices:evidence.map(({paid,...rest})=>rest),expenseEvidence,config})};
 }
 function lcFacts(kind,key,ledger){if(kind==='project')return lcProjectFacts(key,ledger);const income=ledger.incomes.find(row=>row.id===key&&!row.voidedAt);if(!income)throw new InputError('Income record not found.');return {kind:'income',key,title:income.reference,revenue:income.amount,cost:income.cost,expenses:0,profit:income.amount-income.cost,company:Math.max(0,income.amount-income.cost),distributable:0,missing:0,fullyPaid:true,invoices:[],signature:JSON.stringify(income)};}
@@ -6843,7 +6868,7 @@ api=function(method,url,body={}){
     lcAdmin();return inTransaction(()=>{const ledger=lcRead();lcReconcile(ledger);let result;
       if(path==='/api/loss-coverage/losses'&&method==='POST'){const value=lcMoney(body.amount);if(!value)throw new InputError('Loss must be greater than zero.');const reason=required(body.reason,'Loss reason'),projectKey=String(body.projectKey||''),invoiceId=String(body.invoiceId||'');if(projectKey&&!one('SELECT project_key FROM projects WHERE project_key=?',projectKey))throw new InputError('Project not found.');if(invoiceId&&!one('SELECT id FROM invoices WHERE id=?',invoiceId))throw new InputError('Invoice not found.');if(projectKey&&invoiceId&&one('SELECT project_key FROM invoices WHERE id=?',invoiceId).project_key!==projectKey)throw new InputError('Invoice belongs to a different project.');const reference=required(body.requestId,'Request reference');if(ledger.losses.some(row=>row.requestId===reference))throw new InputError('This loss has already been recorded.');result={id:id(),requestId:reference,amount:value,reason,date:body.date||today(),projectKey,invoiceId,createdAt:now()};ledger.losses.push(result);lcAudit(ledger,'loss.recorded',result.id);}
       else if(path==='/api/loss-coverage/policy'&&method==='PUT'){const value=Number(body.value);if(!['percentage','fixed'].includes(body.mode)||!['company','distributable'].includes(body.source)||!Number.isFinite(value)||value<0||body.mode==='percentage'&&value>100)throw new InputError('Enter a valid recovery policy.');ledger.policy={enabled:body.enabled===true,mode:body.mode,value,source:body.source};result=ledger.policy;lcAudit(ledger,'policy.updated','default');}
-      else if(path==='/api/loss-coverage/charges'&&method==='PUT'){const key=required(body.key,'Project'),value=Number(body.value);lcProjectFacts(key,ledger);if(!['fixed','percentage'].includes(body.mode)||!Number.isFinite(value)||value<0||body.mode==='percentage'&&value>100)throw new InputError('Enter valid company charges.');ledger.charges[key]={mode:body.mode,value};lcReconcile(ledger);result=ledger.charges[key];lcAudit(ledger,'charges.updated',key);}
+      else if(path==='/api/loss-coverage/charges'&&method==='PUT'){const key=required(body.key,'Project'),value=Number(body.value);lcProjectFacts(key,ledger);if(!['fixed','percentage','revenue_after_commission'].includes(body.mode)||!Number.isFinite(value)||value<0||body.mode!=='fixed'&&value>100)throw new InputError('Enter valid company charges.');ledger.charges[key]={mode:body.mode,value};lcReconcile(ledger);result=ledger.charges[key];lcAudit(ledger,'charges.updated',key);}
       else if(path==='/api/loss-coverage/income'&&method==='POST'){const reference=required(body.reference,'Income reference');if(ledger.incomes.some(row=>row.reference===reference))throw new InputError('This income reference already exists.');result={id:id(),reference,amount:lcMoney(body.amount),cost:lcMoney(body.cost||0),date:body.date||today(),createdAt:now()};ledger.incomes.push(result);lcAudit(ledger,'income.recorded',result.id);}
       else if(path==='/api/loss-coverage/confirm'&&method==='POST'){const kind=body.kind==='income'?'income':'project',key=required(body.key,'Source'),facts=lcFacts(kind,key,ledger);if(!facts.fullyPaid||facts.missing||facts.profit<=0)throw new InputError('Confirm only profitable completed work with fully paid invoices and recorded costs.');if(ledger.confirmations.some(row=>row.kind===kind&&row.key===key&&lcValid(row,ledger)))throw new InputError('Profit is already confirmed.');const confirmation={id:id(),kind,key,signature:facts.signature,payments:facts.invoices.map(row=>({id:row.id,paid:row.paid})),at:now(),actor:currentTenant()?.actor?.userId};ledger.confirmations.push(confirmation);if(ledger.policy.enabled)lcAllocate(ledger,{kind,key,source:ledger.policy.source,requestId:'auto:'+confirmation.id},true);result=confirmation;lcAudit(ledger,'profit.confirmed',confirmation.id);}
       else if(path==='/api/loss-coverage/manual-cover'&&method==='POST'){
@@ -7243,6 +7268,55 @@ function nextServiceCode(title,services){
   do{number++;code=prefix+gap+String(number).padStart(width,'0');}while(taken.has(code.toUpperCase()));
   return code;
 }
+
+// ===== Speed stage 1 (2026-12-15) =====
+// 1. Indexes for the lookups that profit, loss coverage and payments do per project and per invoice.
+// 2. While the loss-coverage view is built, each table is read once instead of once per project and invoice.
+// Both are read-only: no record is changed, and the numbers are the same as before.
+const SPEED_BACKUP_DELAY_MS=30000;
+const SPEED_AUTOMATIC_HISTORY_MS=10*60*1000;
+const SPEED_INDEXES=[
+  'CREATE INDEX IF NOT EXISTS idx_invoices_project ON invoices(project_key)',
+  'CREATE INDEX IF NOT EXISTS idx_quotations_project ON quotations(project_key)',
+  'CREATE INDEX IF NOT EXISTS idx_payments_invoice ON payments(invoice_id)',
+  'CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items(invoice_id)',
+  'CREATE INDEX IF NOT EXISTS idx_quotation_items_quotation ON quotation_items(quotation_id)'
+];
+function speedCopyFile(from,to){
+  try{const native=globalThis.InvoiceyNative;if(!native||existsSync(to))return false;const answer=JSON.parse(native.call('fs.copy',JSON.stringify({from,to})));return !!answer?.ok;}catch{return false;}
+}
+function speedRecentAutomaticCopy(archiveDir,prefix){
+  try{const newest=readdirSync(archiveDir).filter(name=>name.startsWith(prefix+'-')&&name.endsWith('.invoicey-backup')).map(name=>({name,at:statSync(runtime_path.join(archiveDir,name)).mtimeMs})).sort((a,b)=>b.at-a.at)[0];return newest&&Date.now()-newest.at<SPEED_AUTOMATIC_HISTORY_MS?newest.name:'';}catch{return '';}
+}
+const speedOriginalDatabaseForCompany=databaseForCompany;
+databaseForCompany=function(company,options){
+  const opening=!tenantDatabases.has(company.id),target=speedOriginalDatabaseForCompany(company,options);
+  if(opening)for(const sql of SPEED_INDEXES){try{target.exec(sql);}catch(error){console.error('Speed index skipped:',error.message);}}
+  return target;
+};
+const speedOriginalLcView=lcView;
+let speedReading=false;
+lcView=function(ledger){
+  if(speedReading)return speedOriginalLcView(ledger);
+  const originalPrepare=db.prepare,originalExec=db.exec,cache=new Map(),groups={};
+  const group=(name,sql,field)=>groups[name]||(groups[name]=(()=>{const map=new Map();for(const row of originalPrepare.call(db,sql).all()){const key=row[field];if(!map.has(key))map.set(key,[]);map.get(key).push(row);}return map;})());
+  const bulk={
+    'SELECT * FROM projects WHERE project_key=?':key=>group('projects','SELECT * FROM projects ORDER BY rowid','project_key').get(key)||[],
+    'SELECT * FROM invoices WHERE project_key=? ORDER BY id':key=>group('invoices','SELECT * FROM invoices ORDER BY id','project_key').get(key)||[],
+    'SELECT * FROM invoice_items WHERE invoice_id=?':key=>group('lines','SELECT * FROM invoice_items ORDER BY invoice_id,rowid','invoice_id').get(key)||[],
+    'SELECT COALESCE(SUM(amount),0) AS amount FROM payments WHERE invoice_id=?':key=>{const row=group('paid','SELECT invoice_id,COALESCE(SUM(amount),0) AS amount FROM payments GROUP BY invoice_id','invoice_id').get(key)?.[0];return [{amount:row?row.amount:0}];}
+  };
+  const forget=()=>{cache.clear();for(const key of Object.keys(groups))delete groups[key];};
+  db.exec=sql=>{forget();return originalExec.call(db,sql);};
+  db.prepare=sql=>{
+    const text=String(sql).trim();
+    if(!/^SELECT\b/i.test(text)){forget();return originalPrepare.call(db,sql);}
+    const rows=args=>{if(bulk[text]&&args.length===1)return bulk[text](args[0]);const key=text+'\u0000'+JSON.stringify(args);if(!cache.has(key))cache.set(key,originalPrepare.call(db,sql).all(...args));return cache.get(key);};
+    return {all:(...args)=>rows(args).map(row=>({...row})),get:(...args)=>{const row=rows(args)[0];return row?{...row}:undefined;},run:(...args)=>{forget();return originalPrepare.call(db,sql).run(...args);}};
+  };
+  speedReading=true;
+  try{return speedOriginalLcView(ledger);}finally{speedReading=false;db.prepare=originalPrepare;db.exec=originalExec;}
+};
 ;// ./android/runtime/entry.mjs
 
 

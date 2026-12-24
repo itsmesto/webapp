@@ -1,8 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { scryptSync } from 'node:crypto';
-import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { scryptSync, createHash } from 'node:crypto';
+import { deflateRawSync, inflateRawSync, gzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as nodeHttp from 'node:http';
 import nodemailer from 'nodemailer';
@@ -49,14 +49,22 @@ const deliverEmail = async message => {
       socketTimeout: 20000
     });
   }
-  await emailTransporter.sendMail({from:process.env.SMTP_FROM || process.env.SMTP_USER, ...message});
+  try {
+    const info = await emailTransporter.sendMail({from:process.env.SMTP_FROM || process.env.SMTP_USER, ...message});
+    console.log(`[email] sent to ${String(message.to).replace(/^(.).*(@.*)$/, '$1***$2')} response=${String(info?.response || '').slice(0, 120)}`);
+  } catch (error) {
+    // Never log the password or the code: only what the mail server said.
+    console.error(`[email] FAILED to ${String(message.to).replace(/^(.).*(@.*)$/, '$1***$2')} host=${process.env.SMTP_HOST} port=${smtpPort} code=${error?.code || ''} command=${error?.command || ''} responseCode=${error?.responseCode || ''} response=${String(error?.response || error?.message || '').replace(/\s+/g, ' ').slice(0, 300)}`);
+    emailTransporter = undefined; // reconnect next time (e.g. after a password change)
+    throw error;
+  }
 };
 globalThis.INVOICEY_SEND_EMAIL = async ({to, code, purpose}) => {
   const message = {
     to,
-    subject: purpose === 'password-reset' ? 'itsme invoicey password reset code' : purpose === 'email-change' ? 'Verify your itsme invoicey email address' : purpose === 'bank-change' ? 'Approve bank detail changes in itsme invoicey' : 'Verify your itsme invoicey account',
-    text: `Your itsme invoicey verification code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
-    html: `<p>Your itsme invoicey verification code is:</p><p style="font-size:24px;font-weight:700;letter-spacing:5px">${code}</p><p>It expires in 10 minutes. If you did not request this, you can ignore this email.</p>`
+    subject: purpose === 'password-reset' ? 'itsme invoicey password reset code' : purpose === 'email-change' ? 'Verify your itsme invoicey email address' : purpose === 'bank-change' ? 'Approve bank detail changes in itsme invoicey' : purpose === 'admin-login' || purpose === 'admin-setup' ? 'itsme invoicey administrator sign-in code' : 'Verify your itsme invoicey account',
+    text: `Your itsme invoicey verification code is ${code}. It expires in 5 minutes. If you did not request this, you can ignore this email.`,
+    html: `<p>Your itsme invoicey verification code is:</p><p style="font-size:24px;font-weight:700;letter-spacing:5px">${code}</p><p>It expires in 5 minutes. If you did not request this, you can ignore this email.</p>`
   };
   await deliverEmail(message);
 };
@@ -142,7 +150,42 @@ function nativeCall(operation, argsJson) {
   } catch (error) { return JSON.stringify({ok:false,error:error.message}); }
 }
 globalThis.InvoiceyNative = {call:nativeCall};
-globalThis.INVOICEY_NODE_HTTP = nodeHttp;
+// Speed stage 1 (2026-12-15): compress text replies and let browsers reuse unchanged files.
+// Only how bytes travel changes; the backend's answers are the same.
+const COMPRESSIBLE = /^(?:text\/|application\/(?:json|javascript|xml|manifest\+json)|image\/svg\+xml)/i;
+function speedResponse(req, res) {
+  const accepts = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+  const isApi = String(req.url || '').startsWith('/api/');
+  let status = null, headers = {}, headersObject = null;
+  const writeHead = res.writeHead.bind(res), end = res.end.bind(res);
+  res.writeHead = (code, ...rest) => { status = code; for (const item of rest) if (item && typeof item === 'object') headersObject = item; return res; };
+  res.end = (chunk, ...rest) => {
+    if (typeof chunk === 'function') { rest.unshift(chunk); chunk = undefined; }
+    const body = chunk === undefined || chunk === null ? Buffer.alloc(0) : Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    if (status === null) status = res.statusCode || 200;
+    headers = {...(headersObject || {})};
+    const lower = key => Object.keys(headers).find(name => name.toLowerCase() === key) || key;
+    const type = String(headers[lower('content-type')] || res.getHeader('content-type') || '');
+    const finish = (code, payload) => { writeHead(code, headers); end(payload, ...rest); };
+    if (req.method === 'GET' && !isApi && status === 200) {
+      const tag = '"' + createHash('sha1').update(body).digest('base64url').slice(0, 20) + '"';
+      headers[lower('etag')] = tag;
+      const versioned = /[?&]v=/.test(String(req.url || '')) && /\.(?:js|css)(?:\?|$)/i.test(String(req.url || ''));
+      if (versioned) headers[lower('cache-control')] = 'public, max-age=86400';
+      if (String(req.headers['if-none-match'] || '') === tag) { delete headers[lower('content-type')]; return finish(304, undefined); }
+    }
+    if (!accepts || status === 304 || status === 204 || body.length < 1024 || !COMPRESSIBLE.test(type) || headers[lower('content-encoding')] || res.getHeader('content-encoding')) return finish(status, body);
+    gzip(body, {level: 6}, (error, packed) => {
+      if (error) return finish(status, body);
+      delete headers[lower('content-length')]; res.removeHeader('content-length');
+      headers['content-encoding'] = 'gzip'; headers['vary'] = headers['vary'] ? headers['vary'] + ', Accept-Encoding' : 'Accept-Encoding';
+      finish(status, packed);
+    });
+    return res;
+  };
+}
+const speedHttp = {...nodeHttp, createServer(handler) { return nodeHttp.createServer((req, res) => { speedResponse(req, res); return handler(req, res); }); }};
+globalThis.INVOICEY_NODE_HTTP = speedHttp;
 globalThis.INVOICEY_NODE_DATA_DIR = '/data';
 globalThis.INVOICEY_NODE_DB = '/data/ledgerly.sqlite';
 globalThis.INVOICEY_NODE_ROOT = '/app';
@@ -157,9 +200,79 @@ globalThis.INVOICEY_NODE_CORS = (process.env.INVOICEY_CORS_ORIGIN || 'https://ap
   catch { return false; }
 }).join(',');
 globalThis.INVOICEY_NODE_COOKIE_SECURE = process.env.INVOICEY_COOKIE_SECURE || '';
-globalThis.INVOICEY_HTTP_GUARD = createHttpGuard({
+const httpGuard = createHttpGuard({
   publicOrigin: process.env.INVOICEY_PUBLIC_ORIGIN || 'https://api.primeenergy.lk',
   corsOrigins: String(globalThis.INVOICEY_NODE_CORS).split(',').map(value => value.trim()).filter(Boolean)
 });
+// Pages opened on www.<site> move to <site>: the guard rejects sign-in from the www address.
+// Search engines (2026-12-24): one address per page. Links ending in "/" and the
+// .html copies move to the clean page; unknown page addresses get a real 404.
+const CLEAN_PAGES = new Set(['/privacy-policy', '/terms-of-service', '/delete-account', '/guide', '/download', '/invoice-software', '/how-to-make-an-invoice', '/how-to-make-a-quotation', '/how-to-make-a-proforma-invoice', '/inventory-management-system', '/customer-database-software']);
+const publicRoot = path.join(projectRoot, 'public');
+const NOT_FOUND_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found | itsme invoicey</title><link rel="icon" href="/assets/invoicey-badge.png"><style>body{margin:0;background:#f0f7f3;color:#20382e;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}main{width:min(620px,calc(100% - 30px));margin:40px auto;padding:30px;background:#fff;border:1px solid #d9e8df;border-radius:18px}h1{margin:0 0 8px;font-size:28px}a{color:#117e61}.button{display:inline-block;margin:10px 0 18px;background:#117e61;color:#fff;font-weight:700;text-decoration:none;padding:12px 18px;border-radius:10px}li{margin:6px 0}</style></head><body><main><h1>Page not found</h1><p>This page does not exist or has moved. පිටුව හමු නොවීය.</p><a class="button" href="/">Open itsme invoicey</a><ul><li><a href="/invoice-software">Invoice software</a></li><li><a href="/how-to-make-an-invoice">How to make an invoice</a></li><li><a href="/how-to-make-a-quotation">How to make a quotation</a></li><li><a href="/how-to-make-a-proforma-invoice">How to make a proforma invoice</a></li><li><a href="/inventory-management-system">Inventory management</a></li><li><a href="/customer-database-software">Customer and supplier database</a></li><li><a href="/guide">User guide</a></li><li><a href="/download">Download the app</a></li></ul></main></body></html>';
+// Sinhala addresses (2026-12-24): /si/<page> serves the same page opened in Sinhala, and both
+// language versions name each other (hreflang) so Google can show the right one.
+const SI_PAGES = new Set(['/guide', '/download', '/invoice-software', '/how-to-make-an-invoice', '/how-to-make-a-quotation', '/how-to-make-a-proforma-invoice', '/inventory-management-system', '/customer-database-software']);
+const SITE = 'https://itsmesto.lk';
+const plainText = html => String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const attr = text => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+function languagePage(req, res, page, si) {
+  let html;
+  try { html = fs.readFileSync(path.join(publicRoot, page.slice(1) + '.html'), 'utf8'); } catch { return false; }
+  const enUrl = SITE + page, siUrl = SITE + '/si' + page;
+  const alternates = `<link rel="alternate" hreflang="en" href="${enUrl}"><link rel="alternate" hreflang="si" href="${siUrl}"><link rel="alternate" hreflang="x-default" href="${enUrl}">`;
+  if (si) {
+    const block = (html.match(/<div data-l="si">([\s\S]*?)<\/div>/) || [])[1] || '';
+    const h1 = plainText((block.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]);
+    let lead = plainText((block.match(/<p[^>]*>([\s\S]*?)<\/p>/) || [])[1]);
+    if (lead.length > 155) lead = lead.slice(0, 152).replace(/\s+\S*$/, '') + '…';
+    html = html.replace(/<html[^>]*>/, '<html lang="si" data-lang="si">');
+    if (h1) html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${attr(h1)} | itsme invoicey</title>`).replace(/(<meta property="og:title" content=")[^"]*"/, `$1${attr(h1)} | itsme invoicey"`);
+    if (lead) html = html.replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${attr(lead)}">`).replace(/(<meta property="og:description" content=")[^"]*"/, `$1${attr(lead)}"`);
+    html = html.replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${siUrl}">`).replace(/(<meta property="og:url" content=")[^"]*"/, `$1${siUrl}"`);
+    html = html.replace(/(src|href)="\.\//g, '$1="/').replace(/(src|href)="(guide-img|assets)\//g, '$1="/$2/');
+    html = html.replace(/href="(?:\.)?(\/[a-z0-9-]+)"/g, (all, p) => SI_PAGES.has(p) ? `href="/si${p}"` : all);
+  }
+  html = html.replace(/(<link rel="canonical" href="[^"]*">)/, `$1\n${alternates}`);
+  res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'content-language': si ? 'si' : 'en'});
+  res.end(req.method === 'HEAD' ? undefined : html);
+  return true;
+}
+function pageAddressGuard(req, res, url) {
+  if (!['GET', 'HEAD'].includes(req.method)) return false;
+  const p = url.pathname;
+  if (p === '/' || p.startsWith('/api/') || p.startsWith('/.well-known/')) return false;
+  if (p.startsWith('/si/')) {
+    const page = p.slice(3).replace(/\/+$/, '');
+    if (SI_PAGES.has(page)) { if (p.endsWith('/')) { res.writeHead(301, {location: '/si' + page + url.search, 'cache-control': 'public, max-age=3600'}); res.end(); return true; } if (languagePage(req, res, page, true)) return true; }
+  }
+  if (SI_PAGES.has(p) && languagePage(req, res, p, false)) return true;
+  const move = target => { res.writeHead(301, {location: target + url.search, 'cache-control': 'public, max-age=3600'}); res.end(); return true; };
+  if (p.length > 1 && p.endsWith('/')) {
+    const clean = p.replace(/\/+$/, '');
+    if (clean === '' || clean === '/index.html') return move('/');
+    if (CLEAN_PAGES.has(clean)) return move(clean);
+  }
+  if (p === '/index.html') return move('/');
+  const html = p.match(/^(\/[a-z0-9-]+)\.html$/);
+  if (html && CLEAN_PAGES.has(html[1])) return move(html[1]);
+  if (CLEAN_PAGES.has(p) || /\.[a-z0-9]{1,8}$/i.test(p)) return false;
+  let exists = false;
+  try { const file = path.resolve(publicRoot, '.' + decodeURIComponent(p)); exists = file.startsWith(publicRoot + path.sep) && fs.existsSync(file); } catch { exists = false; }
+  if (exists) return false;
+  res.writeHead(404, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache'});
+  res.end(req.method === 'HEAD' ? undefined : NOT_FOUND_PAGE);
+  return true;
+}
+globalThis.INVOICEY_HTTP_GUARD = (req, res, url) => {
+  const host = String(req.headers.host || '').toLowerCase();
+  if (host === 'www.itsmesto.lk' && ['GET', 'HEAD'].includes(req.method) && !url.pathname.startsWith('/api/')) {
+    res.writeHead(301, {location: 'https://itsmesto.lk' + url.pathname + url.search, 'cache-control': 'no-cache'});
+    res.end();
+    return true;
+  }
+  if (pageAddressGuard(req, res, url)) return true;
+  return httpGuard(req, res, url);
+};
 await import('../android/app/src/main/assets/business/backend.js');
 

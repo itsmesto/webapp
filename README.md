@@ -30,7 +30,7 @@ The Windows installer is created under `out/make/`. The packaged application sta
 
 ## Android app
 
-The Android release bundles the same authenticated, multi-company business workspace with private SQLite storage, per-company account backup/restore, company separation, permissions, invoices, quotations, inventory, expenses and reporting. Install the rebuilt `app/build/outputs/apk/release/app-release.apk` on Android 11 or newer. The current standalone application ID is `com.itsme.invoicey.proapp`.
+The Android release bundles the same authenticated, multi-company business workspace with private SQLite storage, per-company account backup/restore, company separation, permissions, invoices, quotations, inventory, expenses and reporting. Install the rebuilt `app/build/outputs/apk/release/app-release.apk` on Android 7 or newer. The current standalone application ID is `com.itsme.invoicey.proapp`.
 
 The Android startup uses a classic script on the private WebView asset origin. This avoids a WebView compatibility failure where the external module script was rejected and the screen stayed on “Bringing your workspace together”. Startup now has a 15-second timeout and a Retry button, and local date formatting no longer depends on the device locale accepting the `en-CA` extension.
 

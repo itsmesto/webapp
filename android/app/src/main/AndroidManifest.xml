@@ -6,7 +6,7 @@
     </intent>
   </queries>
   <uses-permission android:name="android.permission.INTERNET" />
-  <application android:label="itsme invoicey Enhanced" android:icon="@drawable/invoicey_badge" android:roundIcon="@drawable/invoicey_badge" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false">
+  <application android:label="itsme invoicey Enhanced" android:icon="@drawable/invoicey_badge" android:roundIcon="@drawable/invoicey_badge" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config">
     <activity android:name="com.itsme.invoicey.MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|uiMode" android:windowSoftInputMode="adjustResize">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>

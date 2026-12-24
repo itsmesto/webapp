@@ -4,7 +4,7 @@
   const key = 'invoicey.language.preview';
   const labels = {
     dashboard: ['Overview', 'Home', 'கண்ணோட்டம்'],
-    quotations: ['Quotations & proformas', 'Quotations & Proformas', 'விலைப்புள்ளிகள் மற்றும் முன் விலைப்பட்டியல்கள்'],
+    quotations: ['Quotations', 'Quotations', 'விலைப்புள்ளிகள்'],
     invoices: ['Invoices', 'Invoices', 'விலைப்பட்டியல்கள்'],
     payments: ['Payments', 'Payments', 'கொடுப்பனவுகள்'],
     projects: ['Projects', 'Projects', 'திட்டங்கள்'],
