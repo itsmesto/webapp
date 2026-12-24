@@ -4,6 +4,8 @@
   if (!root) return;
   const links = [
     ['How to use', '/guide'],
+    ['Features', '/features'],
+    ['Packages & price', '/pricing'],
     ['Invoice software', '/invoice-software'],
     ['How to make an invoice', '/how-to-make-an-invoice'],
     ['Inventory management', '/inventory-management-system'],
