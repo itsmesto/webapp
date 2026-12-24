@@ -33,6 +33,14 @@
     imgBad: ['Please choose a picture (PNG or JPG).', 'Photo එකක් (PNG හෝ JPG) Select කරන්න.'],
     payTitle: ['Subscription payment due', 'Subscription එක ගෙවන්න තියෙනවා'],
     payIntro: ['Please pay {amount} for this month to keep using itsme invoicey.', 'itsme invoicey දිගටම use කරන්න මේ මාසෙට {amount} ගෙවන්න.'],
+    unpaidLeft: ['Your 30 days are over. Until you pay you can still make {quotes} quotations and {invoices} invoices.', 'ඔයාගේ දවස් 30 ඉවරයි. ගෙවනකම් තව Quotations {quotes} කුයි Invoices {invoices} කුයි හදන්න පුළුවන්.'],
+    unpaidStop: ['Your 30 days are over and new {what} have stopped. Your saved records are safe. Everything opens again as soon as the payment is approved.', 'ඔයාගේ දවස් 30 ඉවරයි. අලුත් {what} හදන එක නැවතිලා. Save කරපු ඒවා පරිස්සමට තියෙනවා. Payment එක Approve කරපු ගමන් ඔක්කොම ආයෙත් වැඩ කරනවා.'],
+    limitTitle: ['You have reached this month\u2019s limit', 'මේ මාසේ limit එක ඉවරයි'],
+    limitIntro: ['Your account can make {limit} {what} a month. Pay {amount} to continue. Your saved records are safe.', 'ඔයාගේ Account එකෙන් මාසෙකට {what} {limit} ක් හදන්න පුළුවන්. දිගටම හදන්න {amount} ගෙවන්න. Save කරපු ඒවා පරිස්සමට තියෙනවා.'],
+    quotations: ['quotations', 'Quotations'], invoicesWord: ['invoices', 'Invoices'],
+    endsSoon: ['Your package ends in {days} days. Pay {amount} to keep going without a break.', 'ඔයාගේ Package එක තව දවස් {days} කින් ඉවර වෙනවා. නවතින්නේ නැතුව use කරන්න {amount} ගෙවන්න.'],
+    endsToday: ['Today is the last day of your package. Pay {amount} to keep going without a break.', 'අද ඔයාගේ Package එකේ අන්තිම දවස. නවතින්නේ නැතුව use කරන්න {amount} ගෙවන්න.'],
+    howPay: ['How to pay', 'ගෙවන හැටි'],
     yourNumber: ['Your account number', 'ඔයාගේ Account Number'],
     payTo: ['Pay to this bank account', 'මේ Bank Account එකට ගෙවන්න'],
     bank: ['Bank', 'Bank'], branch: ['Branch', 'Branch'], accNo: ['Account number', 'Account Number'], accName: ['Account name', 'Account නම'],
@@ -100,11 +108,27 @@
   const waLink = b => { const text = 'Hello, I have paid ' + money(b.amount, b.currency) + ' for itsme invoicey. My account number is ' + b.accountNumber + '.'; return 'https://wa.me/' + encodeURIComponent(b.whatsapp) + '?text=' + encodeURIComponent(text); };
   const bankBlock = b => { const bank = b.bank || {}; const rows = [[t('bank'), bank.name], [t('branch'), bank.branch], [t('accNo'), bank.accountNumber], [t('accName'), bank.holder]].filter(r => r[1]); return rows.length ? '<div class="cc-bank"><strong>' + esc(t('payTo')) + '</strong>' + rows.map(r => '<div><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('') + '</div>' : ''; };
   function removeOverlay() { document.getElementById('ccPay')?.remove(); document.body.classList.remove('cc-locked'); }
+  let blockedKind = '';
+  function leadText(b, frozen) {
+    const amount = money(b.amount, b.currency), q = blockedKind && b.quota?.[blockedKind], what = t(blockedKind === 'invoice' ? 'invoicesWord' : 'quotations');
+    if (frozen) return t('holdIntro');
+    if (q && q.left === 0) return q.why === 'unpaid' ? t('unpaidStop', {what}) : t('limitIntro', {limit: q.limit, what, amount});
+    const intro = t('payIntro', {amount});
+    return b.state === 'due' && b.paidUntil && b.quota ? intro + ' ' + t('unpaidLeft', {quotes: b.quota.quotation.left ?? 0, invoices: b.quota.invoice.left ?? 0}) : intro;
+  }
+  function endingNotice(b) {
+    document.getElementById('ccEnds')?.remove();
+    if (b.state !== 'paid' || b.daysLeft === null || b.daysLeft === undefined || b.daysLeft > 3) return;
+    const key = 'invoicey.ends.' + b.paidUntil + '.' + b.daysLeft; try { if (localStorage.getItem(key)) return; } catch (_) {}
+    const el = document.createElement('div'); el.id = 'ccEnds'; el.className = 'cc-ends'; el.setAttribute('role', 'status');
+    el.innerHTML = '<span>' + esc(t(b.daysLeft ? 'endsSoon' : 'endsToday', {days: b.daysLeft, amount: money(b.amount, b.currency)})) + '</span><button type="button" data-cc="how-pay">' + esc(t('howPay')) + '</button><button type="button" data-cc="close-ends" aria-label="' + esc(t('close')) + '">✕</button>';
+    el.dataset.key = key; document.body.appendChild(el);
+  }
   function showOverlay(b, frozen) {
     removeOverlay();
     const el = document.createElement('div'); el.id = 'ccPay'; el.className = 'cc-overlay ' + (frozen ? 'cc-frozen' : 'cc-due'); el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'ccPayTitle');
-    el.innerHTML = '<div class="cc-card"><div class="cc-icon" aria-hidden="true">' + (frozen ? '⏸' : '💳') + '</div><h2 id="ccPayTitle">' + esc(t(frozen ? 'holdTitle' : 'payTitle')) + '</h2>'
-      + '<p class="cc-lead">' + esc(frozen ? t('holdIntro') : t('payIntro', {amount: money(b.amount, b.currency)})) + '</p>'
+    el.innerHTML = '<div class="cc-card"><div class="cc-icon" aria-hidden="true">' + (frozen ? '⏸' : '💳') + '</div><h2 id="ccPayTitle">' + esc(t(frozen ? 'holdTitle' : blockedKind && b.quota?.[blockedKind]?.why === 'month' ? 'limitTitle' : 'payTitle')) + '</h2>'
+      + '<p class="cc-lead">' + esc(leadText(b, frozen)) + '</p>'
       + (frozen && b.reason ? '' : '')
       + '<div class="cc-number"><span>' + esc(t('yourNumber')) + '</span><strong>' + esc(b.accountNumber) + '</strong></div>'
       + (frozen ? '<div class="cc-amount">' + esc(money(b.amount, b.currency)) + '</div>' : '') + bankBlock(b)
@@ -131,11 +155,13 @@
     if (b.frozen || b.state === 'frozen') { clearTimeout(payTimer); showOverlay(b, true); clearInterval(holdPoll); holdPoll = setInterval(check, 20000); return; }
     clearInterval(holdPoll); holdPoll = null;
     if (document.getElementById('ccPay')?.classList.contains('cc-frozen')) { removeOverlay(); toast(t('approved')); setTimeout(() => location.reload(), 700); return; }
+    endingNotice(b);
+    if (blockedKind) { if (b.quota?.[blockedKind]?.left === 0) { showOverlay(b, false); return; } blockedKind = ''; }
     if (b.state === 'due') { let last = 0; try { last = Number(localStorage.getItem(SKIP_KEY) || 0); } catch (_) {} if (Date.now() - last >= b.reminderMinutes * 60000 && !document.getElementById('ccPay')) showOverlay(b, false); else scheduleReminder(b); }
     else { clearTimeout(payTimer); if (document.getElementById('ccPay')) removeOverlay(); }
   }
   async function check(manual) {
-    try { const b = await apiGet('/api/billing/status'); const before = billing; handle(b); if (manual) { const note = document.getElementById('ccPayStatus'); if (b.state === 'due' || b.frozen) { if (note) note.textContent = t('notYet'); } else { toast(t('approved')); } } return b; }
+    try { const b = await apiGet('/api/billing/status'); const before = billing; handle(b); if (manual) { const note = document.getElementById('ccPayStatus'); if (!b.frozen && b.state !== 'due' && !blockedKind) removeOverlay(); if (b.state === 'due' || b.frozen || blockedKind) { if (note) note.textContent = t('notYet'); } else { toast(t('approved')); } } return b; }
     catch (error) { if (error.status === 401) { billing = null; clearInterval(holdPoll); removeOverlay(); } }
   }
   function toast(message) { const el = document.createElement('div'); el.className = 'cc-toast'; el.textContent = message; document.body.appendChild(el); setTimeout(() => el.remove(), 4500); }
@@ -217,7 +243,8 @@
     const action = event.target.closest('[data-cc]')?.dataset.cc; if (!action) return;
     if (action === 'close-help') closeHelp();
     if (action === 'drop-shot') { shot = ''; document.getElementById('ccShotPreview').innerHTML = ''; const f = document.querySelector('#ccSendForm [name=file]'); if (f) f.value = ''; }
-    if (action === 'skip') { try { localStorage.setItem(SKIP_KEY, String(Date.now())); } catch (_) {} removeOverlay(); if (billing) scheduleReminder(billing); }
+    if (action === 'skip') { blockedKind = ''; try { localStorage.setItem(SKIP_KEY, String(Date.now())); } catch (_) {} removeOverlay(); if (billing) scheduleReminder(billing); }
+    if (action === 'close-ends' || action === 'how-pay') { const el = document.getElementById('ccEnds'); try { localStorage.setItem(el.dataset.key, '1'); } catch (_) {} el?.remove(); if (action === 'how-pay' && billing) showOverlay(billing, false); }
     if (action === 'recheck') await check(true);
     if (action === 'help') openHelp('send');
     if (action === 'logout') { try { await apiSend('/api/auth/logout', 'POST', {}); } catch (_) {} location.reload(); }
@@ -226,7 +253,7 @@
 
   // Any "account on hold" answer from the server brings the hold screen up straight away.
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = async (...args) => { const response = await nativeFetch(...args); if (response.status === 402) setTimeout(() => check(), 0); return response; };
+  window.fetch = async (...args) => { const response = await nativeFetch(...args); if (response.status === 402) response.clone().json().catch(() => ({})).then(info => { blockedKind = info.limitReached || ''; check(); }); return response; };
 
   // ----- Start-up and watching -----
   let started = false;

@@ -41,7 +41,7 @@ function codeFor(email) {
 async function register(email, username, company, initial = false) {
   await api('auth/email-otp/request', 'POST', { purpose: 'registration', email });
   return api(initial ? 'auth/setup' : 'auth/signup', 'POST', {
-    company: { name: company }, username, displayName: username,
+    company: { name: company, contactNumbers: '077 123 4567' }, username, displayName: username,
     accountEmail: email, emailOtp: codeFor(email), password: 'SandboxPassword!2026'
   });
 }

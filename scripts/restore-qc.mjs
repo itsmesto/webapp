@@ -58,7 +58,7 @@ async function install() {
   const signUpOwner = async (companyName, username, email) => {
     const owner = client();
     await owner.api('auth/email-otp/request', 'POST', { purpose: 'registration', email });
-    await owner.api('auth/setup', 'POST', { company: { name: companyName }, username, displayName: 'Owner', accountEmail: email, emailOtp: code(email), password, passwordConfirm: password });
+    await owner.api('auth/setup', 'POST', { company: { name: companyName, contactNumbers: '077 123 4567' }, username, displayName: 'Owner', accountEmail: email, emailOtp: code(email), password, passwordConfirm: password });
     return owner;
   };
   const addStaff = async (owner, username, email) => {

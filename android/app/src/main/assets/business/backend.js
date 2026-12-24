@@ -4949,6 +4949,10 @@ class AccessControl {
   if(m==='POST'&&p==='/api/admin/users'&&body.password&&body.passwordConfirm!==undefined&&String(body.password)!==String(body.passwordConfirm))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
   if(m==='PUT'&&/^\/api\/admin\/users\/[^/]+$/.test(p)&&body.resetPassword&&String(body.newPassword||'')!==String(body.newPasswordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
   if(m==='POST'&&p==='/api/admin/companies'&&body.admin?.password&&String(body.admin.password)!==String(body.admin.passwordConfirm||''))throw Object.assign(new Error('The password confirmations do not match.'),{status:400});
+  if(m==='POST'&&['/api/auth/setup','/api/auth/signup','/api/admin/companies'].includes(p)&&!body.backupDir){
+   const phone=String(body.company?.contactNumbers||'').trim(),digits=phone.replace(/\D/g,'');
+   if(!/^[+\d][\d\s()\/,.-]{6,158}$/.test(phone)||digits.length<9||!digits.replace(/0/g,''))throw Object.assign(new Error('Enter a valid mobile phone number, for example 077 123 4567.'),{status:400});
+  }
   if(process.env.INVOICEY_HOSTED==='1'&&m==='POST'&&['/api/auth/setup','/api/auth/signup','/api/admin/companies'].includes(p)&&body.backupDir)throw Object.assign(new Error('Hosted company storage is assigned by the server.'),{status:400});
   if(m==='GET'&&p==='/api/auth/status'){const current=this.authenticate(req);return {body:{...this.status(current),securityVersion:'20261022-private-accounts-1'},...(current&&!current.isSuper?{cookie:this.cookie(this.parseCookie(req),SESSION_HOURS*3600)}:{})};}
    if(m==='POST'&&p==='/api/auth/email-otp/request'){
@@ -6293,10 +6297,18 @@ const platformBilling=(()=>{
   CREATE TABLE IF NOT EXISTS support_tickets(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT NOT NULL,display_name TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',subject TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',page TEXT NOT NULL DEFAULT '',unread_admin INTEGER NOT NULL DEFAULT 1,unread_user INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS support_messages(id TEXT PRIMARY KEY,ticket_id TEXT NOT NULL,sender TEXT NOT NULL,sender_name TEXT NOT NULL,body TEXT NOT NULL,image TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS idx_support_messages_ticket ON support_messages(ticket_id,created_at);
-  CREATE TABLE IF NOT EXISTS platform_payments(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,amount REAL NOT NULL,currency TEXT NOT NULL,paid_on TEXT NOT NULL,period_end TEXT NOT NULL,recorded_by TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL);`);
+  CREATE TABLE IF NOT EXISTS platform_payments(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,amount REAL NOT NULL,currency TEXT NOT NULL,paid_on TEXT NOT NULL,period_end TEXT NOT NULL,recorded_by TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS platform_usage(company_id TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS idx_platform_usage ON platform_usage(company_id,kind,created_at);`);
+  // Added 24 Dec 2026: document limits, the day a payment became due, and a timed block or hold.
+  {const have=new Set(ac.all('PRAGMA table_info(platform_accounts)').map(c=>c.name));let added=false;
+    for(const [name,type] of [['quote_limit','INTEGER'],['invoice_limit','INTEGER'],['due_since','TEXT'],['sched_action','TEXT'],['sched_at','TEXT'],['sched_reason',"TEXT NOT NULL DEFAULT ''"]])if(!have.has(name)){ac.db.exec('ALTER TABLE platform_accounts ADD COLUMN '+name+' '+type);added=true;}
+    // Accounts already waiting for a payment start counting from now, never from the past.
+    if(added)ac.run("UPDATE platform_accounts SET due_since=? WHERE plan='paid'",ac.now());}
+  const PERIOD_DAYS=30;
   const fail=(message,status=400)=>Object.assign(new Error(message),{status});
   const MODULE_SETS={full:null,basic:['dashboard','customers','products','inventory','services','quotations','estimates','invoices','payments','reports','users','backup','companies','records'],senior:['dashboard','customers','products','inventory','services','invoices','payments','users','backup','companies','records']};
-  const DEFAULTS={supportEmail:'dhameera@hotmail.com',whatsapp:'',fee:350,currency:'LKR',bankName:'',bankBranch:'',bankAccountNumber:'',bankAccountHolder:'',reminderMinutes:5,payMessage:'',themeMode:'auto',themeUntil:'',themeGreeting:'',playUrl:'https://play.google.com/apps/internaltest/4701731106656293105',iosUrl:''};
+  const DEFAULTS={supportEmail:'dhameera@hotmail.com',whatsapp:'',fee:350,currency:'LKR',bankName:'',bankBranch:'',bankAccountNumber:'',bankAccountHolder:'',reminderMinutes:5,dueQuoteLimit:3,dueInvoiceLimit:3,autoHoldDays:0,payMessage:'',themeMode:'auto',themeUntil:'',themeGreeting:'',playUrl:'https://play.google.com/apps/internaltest/4701731106656293105',iosUrl:''};
   const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
   const colomboToday=()=>new Date(Date.now()+5.5*3600e3).toISOString().slice(0,10);
   const readSettings=()=>{const row=ac.scalar("SELECT value FROM platform_settings WHERE key='billing'");let saved={};try{saved=row?JSON.parse(row.value):{};}catch{}return {...DEFAULTS,...saved};};
@@ -6307,6 +6319,8 @@ const platformBilling=(()=>{
     if(b.currency!==undefined){const cur=clean(b.currency,5).toUpperCase();if(!/^[A-Z]{3}$/.test(cur))throw fail('Use a three-letter currency code such as LKR.');next.currency=cur;}
     if(b.supportEmail!==undefined){const mail=clean(b.supportEmail,120).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail))throw fail('Enter a valid email address for support messages.');next.supportEmail=mail;}
     if(b.reminderMinutes!==undefined){const minutes=Math.floor(Number(b.reminderMinutes));if(!Number.isFinite(minutes)||minutes<1||minutes>1440)throw fail('The reminder interval must be between 1 and 1440 minutes.');next.reminderMinutes=minutes;}
+    for(const [key,label] of [['dueQuoteLimit','quotations'],['dueInvoiceLimit','invoices']])if(b[key]!==undefined){const n=String(b[key]).trim()===''?NaN:Number(b[key]);if(!Number.isInteger(n)||n<0||n>100000)throw fail('Enter how many '+label+' are allowed while a payment is due (0 or more).');next[key]=n;}
+    if(b.autoHoldDays!==undefined){const n=Number(b.autoHoldDays||0);if(!Number.isInteger(n)||n<0||n>365)throw fail('Automatic hold must be between 0 and 365 days. Use 0 to switch it off.');next.autoHoldDays=n;}
     if(b.themeMode!==undefined){const mode=String(b.themeMode||'');if(!['auto','off','christmas','newyear','avurudu','vesak'].includes(mode))throw fail('Choose a login page theme from the list.');next.themeMode=mode;}
     if(b.themeUntil!==undefined){const d=String(b.themeUntil||'').trim();if(d&&!(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T00:00:00Z'))))throw fail('Enter the last day of the theme as a date.');next.themeUntil=d;}
     if(b.themeGreeting!==undefined)next.themeGreeting=clean(b.themeGreeting,90);
@@ -6322,16 +6336,67 @@ const platformBilling=(()=>{
     for(let attempt=0;attempt<60;attempt++){try{ac.run("INSERT INTO platform_accounts(company_id,account_number,plan,created_at,updated_at) VALUES(?,?,'free',?,?)",companyId,newNumber(),at,at);break;}catch(error){if(attempt===59)throw error;}}
     return ac.scalar('SELECT * FROM platform_accounts WHERE company_id=?',companyId);
   }
-  const stateOf=row=>row.frozen?'frozen':row.plan!=='paid'?'free':(row.paid_until&&row.paid_until>=colomboToday()?'paid':'due');
-  function billingFor(companyId){
-    const row=ensure(companyId);if(!row)return null;const s=readSettings(),state=stateOf(row),needsPayment=state==='due'||state==='frozen'||row.plan==='paid';
-    return {accountNumber:row.account_number,interface:row.interface||'full',plan:row.plan,state,frozen:!!row.frozen,paidUntil:row.paid_until||null,reason:row.frozen?row.reason:'',amount:s.fee,currency:s.currency,reminderMinutes:s.reminderMinutes,
-      whatsapp:needsPayment||row.frozen?s.whatsapp:'',payMessage:needsPayment?s.payMessage:'',bank:needsPayment?{name:s.bankName,branch:s.bankBranch,accountNumber:s.bankAccountNumber,holder:s.bankAccountHolder}:null};
+  const addDays=(isoDate,days)=>new Date(Date.parse(isoDate+'T00:00:00Z')+days*864e5).toISOString().slice(0,10);
+  const colomboMidnight=isoDate=>new Date(Date.parse(isoDate+'T00:00:00Z')-5.5*3600e3).toISOString();
+  const isDue=row=>row.plan==='paid'&&!(row.paid_until&&row.paid_until>=colomboToday());
+  // The moment the unpaid time began: the day after the paid period ended, or when the paid package was chosen.
+  function dueStart(row){
+    if(!isDue(row))return null;
+    const ended=row.paid_until?colomboMidnight(addDays(row.paid_until,1)):'',since=row.due_since||'';
+    return (ended>since?ended:since)||row.updated_at;
   }
-  const isFrozen=companyId=>!!ac.scalar('SELECT frozen FROM platform_accounts WHERE company_id=?',companyId)?.frozen;
+  const autoHeld=(row,s=readSettings())=>{if(row.frozen||!(s.autoHoldDays>0))return false;const start=dueStart(row);return !!start&&Date.now()-Date.parse(start)>=s.autoHoldDays*864e5;};
+  const onHold=(row,s)=>!!row.frozen||autoHeld(row,s);
+  const stateOf=(row,s)=>onHold(row,s)?'frozen':row.plan!=='paid'?'free':isDue(row)?'due':'paid';
+  const limitOf=value=>value===null||value===undefined?null:Number(value);
+  // Counts only. The administrator never sees what is inside a document.
+  function documentsSince(companyId,kind,since){
+    let saved=0;const c=ac.scalar('SELECT * FROM companies WHERE id=?',companyId);
+    if(c)try{saved=databaseForCompany(tenantConfig(c)).prepare('SELECT count(*) AS n FROM '+(kind==='invoice'?'invoices':'quotations')+' WHERE created_at>=?').get(since).n;}catch(error){console.error('Documents could not be counted:',error.message);}
+    return Math.max(Number(saved)||0,Number(ac.scalar('SELECT count(*) AS n FROM platform_usage WHERE company_id=? AND kind=? AND created_at>=?',companyId,kind,since).n)||0);
+  }
+  function quotaFor(row,s=readSettings()){
+    const monthStart=colomboMidnight(colomboToday().slice(0,8)+'01'),due=dueStart(row),active=row.plan==='paid'&&!due,out={};
+    for(const [kind,own,unpaid] of [['quotation',limitOf(row.quote_limit),s.dueQuoteLimit],['invoice',limitOf(row.invoice_limit),s.dueInvoiceLimit]]){
+      let q={limit:null,used:0,left:null,why:''};
+      // A client whose payment is up to date is never limited.
+      if(own!==null&&!active){const used=documentsSince(row.company_id,kind,monthStart);q={limit:own,used,left:Math.max(0,own-used),why:'month'};}
+      if(due){const used=documentsSince(row.company_id,kind,due),left=Math.max(0,unpaid-used);if(q.left===null||left<=q.left)q={limit:unpaid,used,left,why:'unpaid'};}
+      out[kind]=q;
+    }
+    return out;
+  }
+  function assertQuota(companyId,kind){
+    const row=ensure(companyId);if(!row)return;
+    if(row.plan!=='paid'&&row.quote_limit===null&&row.invoice_limit===null)return;
+    const q=quotaFor(row)[kind];if(q.left===null||q.left>0)return;
+    const word=kind==='invoice'?'invoices':'quotations',tail=' Your saved records are safe. Pay and quote your account number '+row.account_number+' to continue.';
+    throw Object.assign(new Error(q.why==='unpaid'?'Your payment is due, so new '+word+' have stopped.'+tail:'You have reached this month’s limit of '+q.limit+' '+word+'.'+tail),{status:402,limitReached:kind});
+  }
+  function recordUse(companyId,kind){try{ac.run('INSERT INTO platform_usage(company_id,kind,created_at) VALUES(?,?,?)',companyId,kind,ac.now());}catch(error){console.error('Usage was not recorded:',error.message);}}
+  function billingFor(companyId){
+    const row=ensure(companyId);if(!row)return null;const s=readSettings(),held=onHold(row,s),state=stateOf(row,s),limited=row.quote_limit!==null||row.invoice_limit!==null,needsPayment=state==='due'||held||row.plan==='paid'||limited;
+    const daysLeft=row.plan==='paid'&&row.paid_until&&!isDue(row)?Math.round((Date.parse(row.paid_until)-Date.parse(colomboToday()))/864e5):null;
+    return {accountNumber:row.account_number,interface:row.interface||'full',plan:row.plan,state,frozen:held,paidUntil:row.paid_until||null,daysLeft,quota:(limited&&row.plan!=='paid')||isDue(row)?quotaFor(row,s):null,reason:row.frozen?row.reason:'',amount:s.fee,currency:s.currency,reminderMinutes:s.reminderMinutes,
+      whatsapp:needsPayment?s.whatsapp:'',payMessage:needsPayment?s.payMessage:'',bank:needsPayment?{name:s.bankName,branch:s.bankBranch,accountNumber:s.bankAccountNumber,holder:s.bankAccountHolder}:null};
+  }
+  const isFrozen=companyId=>{const row=ac.scalar('SELECT * FROM platform_accounts WHERE company_id=?',companyId);return !!row&&onHold(row);};
   function listFiles(dir,suffix){try{if(!existsSync(dir))return [];return readdirSync(dir).filter(name=>name.toLowerCase().endsWith(suffix)).map(name=>({name,at:statSync(runtime_path.join(dir,name)).mtime.toISOString()})).sort((a,b)=>b.at.localeCompare(a.at));}catch{return [];}}
+  function documentCounts(c,monthStart){
+    const out={quotations:0,estimates:0,invoices:0,quotationsMonth:0,invoicesMonth:0,lastAt:null};
+    try{
+      const d=databaseForCompany(tenantConfig(c)),one=(sql,...args)=>d.prepare(sql).get(...args);
+      for(const r of d.prepare('SELECT document_type AS t,count(*) AS n FROM quotations GROUP BY document_type').all())out[r.t==='estimate'?'estimates':'quotations']+=r.n;
+      out.invoices=one('SELECT count(*) AS n FROM invoices').n;
+      out.quotationsMonth=one('SELECT count(*) AS n FROM quotations WHERE created_at>=?',monthStart).n;
+      out.invoicesMonth=one('SELECT count(*) AS n FROM invoices WHERE created_at>=?',monthStart).n;
+      out.lastAt=one('SELECT max(v) AS v FROM (SELECT max(created_at) AS v FROM invoices UNION ALL SELECT max(created_at) FROM quotations)').v||null;
+    }catch(error){console.error('Documents could not be counted:',error.message);return null;}
+    return out;
+  }
   function snapshot(){
     const settings=readSettings(),at=ac.now();
+    const monthStart=colomboMidnight(colomboToday().slice(0,8)+'01');
     const companies=ac.all('SELECT * FROM companies ORDER BY created_at DESC').map(c=>{
       const a=ensure(c.id),members=ac.all('SELECT u.username,u.display_name AS displayName,u.email,u.email_verified AS emailVerified,u.active,m.role,m.active AS membershipActive FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.company_id=? ORDER BY m.created_at',c.id).map(u=>({...u,active:!!u.active,membershipActive:!!u.membershipActive,emailVerified:!!u.emailVerified}));
       const lastSeen=ac.scalar('SELECT max(s.last_seen) AS v FROM sessions s JOIN memberships m ON m.user_id=s.user_id WHERE m.company_id=?',c.id)?.v||null;
@@ -6340,14 +6405,14 @@ const platformBilling=(()=>{
       let profile={};try{profile=JSON.parse(c.profile_json)||{};}catch{}
       const unread=ac.scalar("SELECT count(*) AS n FROM support_tickets WHERE company_id=? AND unread_admin=1",c.id).n;
       const status=a.deletion_state?'deleting':a.banned?'banned':c.enabled?'active':'blocked';
-      return {id:c.id,name:c.name,accountNumber:a.account_number,createdAt:c.created_at,status,enabled:!!c.enabled,banned:!!a.banned,frozen:!!a.frozen,reason:a.reason,note:a.note,plan:a.plan,interface:a.interface||'full',phone:clean(profile.contactNumbers||profile.phone||'',80),contactEmail:clean(profile.email||'',120),unreadTickets:unread,billingState:stateOf(a),paidUntil:a.paid_until||null,
+      return {id:c.id,name:c.name,accountNumber:a.account_number,createdAt:c.created_at,status,enabled:!!c.enabled,banned:!!a.banned,frozen:onHold(a,settings),autoHeld:autoHeld(a,settings),reason:a.reason,note:a.note,plan:a.plan,quoteLimit:limitOf(a.quote_limit),invoiceLimit:limitOf(a.invoice_limit),quota:quotaFor(a,settings),documents:documentCounts(c,monthStart),schedule:a.sched_action?{action:a.sched_action,at:a.sched_at,reason:a.sched_reason}:null,interface:a.interface||'full',phone:clean(profile.contactNumbers||profile.phone||'',80),contactEmail:clean(profile.email||'',120),unreadTickets:unread,billingState:isDue(a)?'due':a.plan==='paid'?'paid':'free',paidUntil:a.paid_until||null,daysLeft:a.plan==='paid'&&a.paid_until?Math.round((Date.parse(a.paid_until)-Date.parse(colomboToday()))/864e5):null,
         userCount:members.filter(u=>u.active&&u.membershipActive).length,userLimit:c.user_limit,modules:JSON.parse(c.modules_json),lastActiveAt:lastSeen,members,payments,
         backups:{count:files.length,latestAt:files[0]?.at||null},deletion:a.deletion_state?{state:a.deletion_state,dueAt:a.deletion_due_at}:null};
     });
     const platformBackups=listFiles(runtime_path.join(ac.dataRoot,'_platform-backups'),'.sqlite');
     const sum=pred=>companies.filter(pred).length;
     return {settings,now:at,today:colomboToday(),companies,
-      stats:{companies:companies.length,active:sum(c=>c.status==='active'),free:sum(c=>c.plan==='free'),paid:sum(c=>c.plan==='paid'),due:sum(c=>c.billingState==='due'),frozen:sum(c=>c.frozen),blocked:sum(c=>c.status==='blocked'),banned:sum(c=>c.status==='banned'),deleting:sum(c=>c.status==='deleting'),users:companies.reduce((t,c)=>t+c.userCount,0),unreadTickets:ac.scalar("SELECT count(*) AS n FROM support_tickets WHERE unread_admin=1").n,openTickets:ac.scalar("SELECT count(*) AS n FROM support_tickets WHERE status='open'").n,
+      stats:{companies:companies.length,active:sum(c=>c.status==='active'),free:sum(c=>c.plan==='free'),paid:sum(c=>c.plan==='paid'),due:sum(c=>c.billingState==='due'),frozen:sum(c=>c.frozen),blocked:sum(c=>c.status==='blocked'),banned:sum(c=>c.status==='banned'),deleting:sum(c=>c.status==='deleting'),users:companies.reduce((t,c)=>t+c.userCount,0),quotations:companies.reduce((t,c)=>t+(c.documents?c.documents.quotations+c.documents.estimates:0),0),invoices:companies.reduce((t,c)=>t+(c.documents?.invoices||0),0),unreadTickets:ac.scalar("SELECT count(*) AS n FROM support_tickets WHERE unread_admin=1").n,openTickets:ac.scalar("SELECT count(*) AS n FROM support_tickets WHERE status='open'").n,
         expectedMonthly:Math.round(sum(c=>c.plan==='paid')*settings.fee*100)/100},
       platformBackups:{count:platformBackups.length,latestAt:platformBackups[0]?.at||null,latestName:platformBackups[0]?.name||null},
       deletionNote:'The account is blocked the moment you schedule deletion. When the time you choose arrives (5 minutes to 48 hours), everything is erased from the server automatically: invoices, customers, stock, expense files, backups, users and support messages. This cannot be undone after the deadline, so cancel before then if you change your mind. Only the small payment record you entered is kept for your own accounts.'};
@@ -6357,7 +6422,6 @@ const platformBilling=(()=>{
     const user=ac.scalar('SELECT * FROM users WHERE id=?',actor.userId);
     if(!user||!password||!timingSafeEqual(access_control_Buffer.from(access_control_scrypt(String(password),user.password_salt),'hex'),access_control_Buffer.from(user.password_hash,'hex')))throw fail('Your administrator password is incorrect.');
   }
-  const addMonths=(isoDate,months)=>{const d=new Date(isoDate+'T00:00:00Z'),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.toISOString().slice(0,10);};
   function tenantConfig(c){return {id:c.id,name:c.name,profile:JSON.parse(c.profile_json),dataPath:c.data_path,backupDir:c.backup_dir,userLimit:c.user_limit,roleLimits:JSON.parse(c.role_limits_json),modules:JSON.parse(c.modules_json),enabled:!!c.enabled};}
   function backupCompany(actor,c){
     const config=tenantConfig(c);
@@ -6377,7 +6441,7 @@ const platformBilling=(()=>{
       ac.run('DELETE FROM sessions WHERE active_company_id=?',companyId);ac.run('DELETE FROM memberships WHERE company_id=?',companyId);
       for(const {user_id:userId} of users){const other=ac.scalar('SELECT 1 AS x FROM memberships WHERE user_id=?',userId),owner=ac.scalar('SELECT is_super FROM users WHERE id=?',userId);if(other||!owner||owner.is_super)continue;ac.run('DELETE FROM sessions WHERE user_id=?',userId);ac.run('DELETE FROM auth_email_otps WHERE subject=? OR subject LIKE ?',userId,userId+':%');ac.run('DELETE FROM support_tickets WHERE user_id=?',userId);ac.run('DELETE FROM users WHERE id=?',userId);}
       ac.run('DELETE FROM support_messages WHERE ticket_id IN (SELECT id FROM support_tickets WHERE company_id=?)',companyId);ac.run('DELETE FROM support_tickets WHERE company_id=?',companyId);
-      ac.run('DELETE FROM platform_accounts WHERE company_id=?',companyId);ac.run('DELETE FROM companies WHERE id=?',companyId);
+      ac.run('DELETE FROM platform_usage WHERE company_id=?',companyId);ac.run('DELETE FROM platform_accounts WHERE company_id=?',companyId);ac.run('DELETE FROM companies WHERE id=?',companyId);
       ac.auditRow(null,null,'platform.company_deleted',c.name+' ('+companyId+')');
     });
     try{ac.db.exec('VACUUM');}catch{}
@@ -6389,6 +6453,18 @@ const platformBilling=(()=>{
       catch(error){console.error('Scheduled account deletion failed:',error.message);try{ac.run("UPDATE platform_accounts SET deletion_state='failed',reason=?,updated_at=? WHERE company_id=?",clean(error.message,300),ac.now(),row.company_id);}catch{}}
     }
   }
+  let schedulesCheckedAt=0;
+  function processSchedules(force){
+    if(!force&&Date.now()-schedulesCheckedAt<5000)return;schedulesCheckedAt=Date.now();
+    let rows=[];try{rows=ac.all('SELECT * FROM platform_accounts WHERE sched_action IS NOT NULL AND sched_at<=? AND deletion_state IS NULL',ac.now());}catch{return;}
+    for(const row of rows)try{ac.txn(()=>{
+      const at=ac.now();
+      if(row.sched_action==='freeze')ac.run('UPDATE platform_accounts SET frozen=1,reason=? WHERE company_id=?',row.sched_reason||'',row.company_id);
+      if(row.sched_action==='block'){ac.run('UPDATE companies SET enabled=0,updated_at=? WHERE id=?',at,row.company_id);ac.run('DELETE FROM sessions WHERE active_company_id=?',row.company_id);}
+      ac.run("UPDATE platform_accounts SET sched_action=NULL,sched_at=NULL,sched_reason='',updated_at=? WHERE company_id=?",at,row.company_id);
+      ac.auditRow(null,row.company_id,'platform.scheduled_'+row.sched_action,row.sched_reason||'');
+    });}catch(error){console.error('A timed account change failed:',error.message);}
+  }
   function act(actor,req,companyId,body){
     const c=ac.scalar('SELECT * FROM companies WHERE id=?',companyId);if(!c)throw fail('Company not found.',404);
     const a=ensure(companyId),action=String(body.action||''),at=ac.now(),audit=(name,detail='')=>ac.auditRow(actor,companyId,'platform.'+name,detail);
@@ -6396,17 +6472,28 @@ const platformBilling=(()=>{
     const update=(set,...args)=>ac.run('UPDATE platform_accounts SET '+set+',updated_at=? WHERE company_id=?',...args,at,companyId);
     const dropSessions=()=>ac.run('DELETE FROM sessions WHERE active_company_id=?',companyId);
     switch(action){
-      case 'set-plan':{const plan=String(body.plan||'');if(!['free','paid'].includes(plan))throw fail('Choose the Free or Paid package.');update('plan=?',plan);audit('plan',plan);return {message:plan==='paid'?'Paid package selected. This account will now see the payment reminder until you record a payment.':'Free package selected. The account is unlimited with no payment reminders.'};}
+      case 'set-plan':{const plan=String(body.plan||'');if(!['free','paid'].includes(plan))throw fail('Choose the Free or Paid package.');if(plan==='paid'&&a.plan!=='paid')update('plan=?,due_since=?',plan,at);else update('plan=?',plan);audit('plan',plan);return {message:plan==='paid'?'Paid package selected. The client sees the payment message until you record a payment.':'Free package selected. No payment messages are shown.'};}
       case 'mark-paid':{
-        if(a.plan!=='paid')throw fail('Select the Paid package first.');
         const months=Math.floor(Number(body.months||1));if(!Number.isFinite(months)||months<1||months>24)throw fail('Choose between 1 and 24 months.');
         const settings=readSettings(),amount=body.amount===undefined||body.amount===''?Math.round(settings.fee*months*100)/100:Math.round(Number(body.amount)*100)/100;if(!Number.isFinite(amount)||amount<0||amount>10000000)throw fail('Enter a valid amount.');
-        const base=a.paid_until&&a.paid_until>colomboToday()?a.paid_until:colomboToday(),periodEnd=addMonths(base,months);
-        ac.txn(()=>{update('paid_until=?,frozen=0,reason=?',periodEnd,'');ac.run('INSERT INTO platform_payments(id,company_id,amount,currency,paid_on,period_end,recorded_by,note,created_at) VALUES(?,?,?,?,?,?,?,?,?)',randomUUID(),companyId,amount,settings.currency,colomboToday(),periodEnd,actor.username,clean(body.note,200),at);audit('payment',amount+' '+settings.currency+' until '+periodEnd);});
-        return {message:'Payment recorded. Access is approved until '+periodEnd+'.'};}
+        // One paid month is 30 days. Paying early adds the days after the current period.
+        const base=a.paid_until&&a.paid_until>colomboToday()?a.paid_until:colomboToday(),periodEnd=addDays(base,months*PERIOD_DAYS),reopen=!c.enabled&&!a.banned;
+        ac.txn(()=>{update("plan='paid',paid_until=?,due_since=NULL,frozen=0,reason=?,sched_action=NULL,sched_at=NULL,sched_reason=''",periodEnd,'');if(reopen)ac.run('UPDATE companies SET enabled=1,updated_at=? WHERE id=?',at,companyId);ac.run('INSERT INTO platform_payments(id,company_id,amount,currency,paid_on,period_end,recorded_by,note,created_at) VALUES(?,?,?,?,?,?,?,?,?)',randomUUID(),companyId,amount,settings.currency,colomboToday(),periodEnd,actor.username,clean(body.note,200),at);audit('payment',amount+' '+settings.currency+' until '+periodEnd);});
+        return {message:'Payment recorded. The account is active until '+periodEnd+'.'};}
+      case 'set-quota':{
+        const read=(value,label)=>{if(value===undefined||value===null||String(value).trim()==='')return null;const n=Number(value);if(!Number.isInteger(n)||n<0||n>100000)throw fail('Enter a whole number of '+label+', or leave it empty for no limit.');return n;};
+        const quotes=read(body.quoteLimit,'quotations'),invoices=read(body.invoiceLimit,'invoices');
+        update('quote_limit=?,invoice_limit=?',quotes,invoices);audit('quota','quotations '+(quotes??'no limit')+', invoices '+(invoices??'no limit'));return {message:quotes===null&&invoices===null?'Limits removed. This account can create as many as it needs.':'Limits saved. They start again on the 1st of each month and stop while a payment is active.'};}
+      case 'schedule':{
+        const what=String(body.what||'');if(!['block','freeze'].includes(what))throw fail('Choose Block or Put on hold.');
+        const when=body.at?Date.parse(body.at):Date.now()+Math.floor(Number(body.minutes))*60e3;
+        if(!Number.isFinite(when)||when<Date.now()+60e3-1000||when>Date.now()+366*864e5)throw fail('Choose a time between 1 minute and 1 year from now.');
+        const due=new Date(when).toISOString();update('sched_action=?,sched_at=?,sched_reason=?',what,due,clean(body.reason,300));audit('schedule_'+what,due);
+        return {message:what==='block'?'Block scheduled. Recording a payment cancels it.':'Hold scheduled. Recording a payment cancels it.'};}
+      case 'cancel-schedule':{update("sched_action=NULL,sched_at=NULL,sched_reason=''");audit('schedule_cancelled');return {message:'Scheduled change cancelled.'};}
       case 'set-interface':{const mode=String(body.interface||'');if(!(mode in MODULE_SETS))throw fail('Choose the Full, Basic or Senior interface.');const allowed=MODULE_SETS[mode],current=JSON.parse(c.modules_json),modules={};for(const key of Object.keys(current))modules[key]=allowed?allowed.includes(key):true;ac.txn(()=>{update('interface=?',mode);ac.run('UPDATE companies SET modules_json=?,updated_at=? WHERE id=?',JSON.stringify(modules),at,companyId);audit('interface',mode);});return {message:'Interface set to '+mode+'. Users see it the next time the page loads.'};}
       case 'freeze':{const reason=clean(body.reason,300);update('frozen=1,reason=?',reason);audit('freeze',reason);return {message:'Account frozen. Its users now see your payment message and cannot work until you approve it.'};}
-      case 'unfreeze':{update('frozen=0,reason=?','');audit('unfreeze');return {message:'Account approved. Its users can work again.'};}
+      case 'unfreeze':{if(autoHeld(a))throw fail('This account is on hold because its payment is late. Record a payment to open it.');update('frozen=0,reason=?','');audit('unfreeze');return {message:'Account approved. Its users can work again.'};}
       case 'block':{ac.run('UPDATE companies SET enabled=0,updated_at=? WHERE id=?',at,companyId);dropSessions();audit('block');return {message:'Account blocked. Its users were signed out and cannot sign in.'};}
       case 'unblock':{if(a.banned)throw fail('This account is banned. Remove the ban first.');ac.run('UPDATE companies SET enabled=1,updated_at=? WHERE id=?',at,companyId);audit('unblock');return {message:'Account unblocked.'};}
       case 'ban':{confirmPassword(actor,req,body.password);ac.txn(()=>{update('banned=1,reason=?',clean(body.reason,300));ac.run('UPDATE companies SET enabled=0,updated_at=? WHERE id=?',at,companyId);dropSessions();audit('ban',clean(body.reason,300));});return {message:'Account banned. Its users were signed out.'};}
@@ -6441,7 +6528,7 @@ const platformBilling=(()=>{
     return runtime_path.basename(file);
   }
   for(const row of ac.all('SELECT id FROM companies'))try{ensure(row.id);}catch(error){console.error('Account number could not be assigned:',error.message);}
-  setTimeout(processDeletions,5000).unref?.();setInterval(processDeletions,30000).unref?.();
+  setTimeout(()=>{processSchedules(true);processDeletions();},5000).unref?.();setInterval(()=>{processSchedules(true);processDeletions();},30000).unref?.();
   function resolveTheme(preview){
     const s=readSettings(),today=colomboToday(),month=Number(today.slice(5,7)),day=Number(today.slice(8,10)),year=Number(today.slice(0,4));
     let theme='none';
@@ -6488,7 +6575,7 @@ const platformBilling=(()=>{
       return out;
     }
   };
-  return {publicSite,resolveTheme,ensure,billingFor,isFrozen,snapshot,readSettings,cleanSettings,act,backupPlatform,fail,clean,colomboToday,
+  return {publicSite,resolveTheme,ensure,billingFor,isFrozen,assertQuota,recordUse,processSchedules,snapshot,readSettings,cleanSettings,act,backupPlatform,fail,clean,colomboToday,
     saveSettings(actor,input){const next=cleanSettings(input,readSettings());ac.run("INSERT INTO platform_settings(key,value) VALUES('billing',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify(next));ac.auditRow(actor,null,'platform.settings','Billing and contact settings updated');return next;}};
 })();
 // ----- Support messages: clients report problems (with an optional screenshot); the administrator is emailed and can reply -----
@@ -6569,6 +6656,7 @@ const platformSupport=(()=>{
   accessControl.handleApi=async function(req,url,body){
     const p=url.pathname,m=req.method;
     const json=payload=>({body:payload});
+    platformBilling.processSchedules();
     if(p==='/api/admin/platform'||p.startsWith('/api/admin/platform/')){
       const actor=accessControl.authenticate(req);if(!actor)throw Object.assign(new Error('Sign in to continue.'),{status:401});
       accessControl.requireSuper(actor);
@@ -6603,6 +6691,12 @@ const platformSupport=(()=>{
     }
     return null;
   };
+}
+
+{
+  const makeInvoice=createInvoice,storeQuote=saveQuote,companyNow=()=>databaseContext.getStore?.()?.company?.id||'';
+  createInvoice=function(...args){const companyId=companyNow();if(companyId)platformBilling.assertQuota(companyId,'invoice');const result=makeInvoice(...args);if(companyId)platformBilling.recordUse(companyId,'invoice');return result;};
+  saveQuote=function(data,quotationId=null,...rest){const companyId=quotationId?'':companyNow();if(companyId)platformBilling.assertQuota(companyId,'quotation');const result=storeQuote(data,quotationId,...rest);if(companyId)platformBilling.recordUse(companyId,'quotation');return result;};
 }
 
 const hostedCorsOrigins=String(process.env.INVOICEY_CORS_ORIGIN||'').split(',').map(value=>value.trim()).filter(Boolean);
@@ -6686,7 +6780,7 @@ const server=http.createServer(async(req,res)=>{
       }
       res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(filtered));
       });
-    } catch(error) {const status=error.status|| (error instanceof InputError?400:500);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify({error:status>=500?(error.publicMessage||'The server could not complete this request.'):error.message||'Something went wrong.'}));if(status>=500)console.error(error);}
+    } catch(error) {const status=error.status|| (error instanceof InputError?400:500);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify({error:status>=500?(error.publicMessage||'The server could not complete this request.'):error.message||'Something went wrong.',...(error.limitReached?{limitReached:error.limitReached}:{})}));if(status>=500)console.error(error);}
     return;
   }
   const publicRoutes={'/':'/index.html','/privacy-policy':'/privacy-policy.html','/terms-of-service':'/terms-of-service.html','/delete-account':'/delete-account.html','/guide':'/guide.html','/download':'/download.html','/invoice-software':'/invoice-software.html','/how-to-make-an-invoice':'/how-to-make-an-invoice.html','/how-to-make-a-quotation':'/how-to-make-a-quotation.html','/how-to-make-a-proforma-invoice':'/how-to-make-a-proforma-invoice.html','/inventory-management-system':'/inventory-management-system.html','/customer-database-software':'/customer-database-software.html'};

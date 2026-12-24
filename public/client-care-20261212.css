@@ -53,3 +53,7 @@ body.iface-senior .cc-senior-home~.workspace-quick-actions,body.iface-senior .cc
 
 /* Floating help and notices are screen-only: they must never print onto a customer document. */
 @media print{.cc-help-button,.cc-help,.cc-toast{display:none!important}}
+
+.cc-ends{position:fixed;left:0;right:0;top:76px;margin:0 auto;width:fit-content;z-index:60;display:flex;flex-wrap:wrap;gap:10px;align-items:center;max-width:min(680px,calc(100vw - 24px));padding:12px 14px;border-radius:12px;background:#7a4a08;color:#fff;font-size:15px;line-height:1.45}
+.cc-ends span{flex:1 1 230px}.cc-ends button{flex:none;min-height:40px;border:0;border-radius:8px;padding:8px 12px;background:#fff;color:#5c3705;font:inherit;font-weight:700;cursor:pointer}
+@media print{.cc-ends{display:none!important}}

@@ -15,7 +15,7 @@ const client = () => { let cookie = ''; return async (route, method = 'GET', bod
 const code = to => /code is (\d+)/.exec(readFileSync(outbox, 'utf8').trim().split('\n').map(l => JSON.parse(l)).findLast(m => m.to === to).text)[1];
 const check = (name, fn) => { try { fn(); passed++; console.log('PASS ' + name); } catch (e) { failed++; console.log('FAIL ' + name + ' -> ' + e.message.slice(0, 300)); } };
 const password = 'Sandbox!Password2026';
-async function company(call, name, first) { const email = name + '@example.test'; await call('auth/email-otp/request', 'POST', { purpose: 'registration', email }); const r = await call(first ? 'auth/setup' : 'auth/signup', 'POST', { company: { name: 'Company ' + name }, username: name, displayName: name, accountEmail: email, emailOtp: code(email), password, passwordConfirm: password, confirmPassword: password }); assert.equal(r.status, 200, r.text); }
+async function company(call, name, first) { const email = name + '@example.test'; await call('auth/email-otp/request', 'POST', { purpose: 'registration', email }); const r = await call(first ? 'auth/setup' : 'auth/signup', 'POST', { company: { name: 'Company ' + name, contactNumbers: '077 123 4567' }, username: name, displayName: name, accountEmail: email, emailOtp: code(email), password, passwordConfirm: password, confirmPassword: password }); assert.equal(r.status, 200, r.text); }
 try {
   const a = client(), b = client(); await company(a, 'alpha', true); await company(b, 'beta', false);
   const boot = (await a('bootstrap')).data, companyId = boot.companies[0].id;
