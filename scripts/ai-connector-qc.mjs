@@ -64,6 +64,22 @@ try {
   await check('Discovery names the right addresses', () => { assert.equal(m1.resource, base + '/mcp'); assert.deepEqual(m1.authorization_servers, [base]); assert.equal(m2.issuer, base); assert.deepEqual(m2.code_challenge_methods_supported, ['S256']); assert.equal(m2.client_id_metadata_document_supported, true); });
   const none = await rpc('', 'tools/list', {}); await check('Without a connection nothing is answered', () => { assert.equal(none.status, 401); assert.match(none.headers.get('www-authenticate'), /resource_metadata="http/); });
   for (const bad of ['https://evil.example/cb', 'https://claude.ai.evil.example/api/mcp/auth_callback', 'https://claude.ai/other', 'http://claude.ai/api/mcp/auth_callback', 'https://user@claude.ai/api/mcp/auth_callback', 'https://chatgpt.com/connector/oauth/../../x', 'javascript:alert(1)', 'http://localhost.evil.example/callback']) { const r = await register(bad); await check('Return address refused: ' + bad, () => assert.equal(r.status, 400)); }
+  // Gemini: the address comes from Google's own guide. It may ask for a client secret and send its id in a header.
+  const GEMINI = 'https://oauth-redirect.googleusercontent.com/r/invoicey-test';
+  for (const bad of ['https://oauth-redirect-test.googleusercontent.com/r/x', 'https://oauth-redirect.googleusercontent.com/x/y', 'https://oauth-redirect.googleusercontent.com/r/', 'https://oauth-redirect.googleusercontent.com/r/a/b', 'https://oauth-redirect.googleusercontent.com.evil.example/r/x', 'http://oauth-redirect.googleusercontent.com/r/x', 'https://evil.googleusercontent.com/r/x']) { const r = await register(bad); await check('Gemini look-alike refused: ' + bad, () => assert.equal(r.status, 400)); }
+  { const reg = await fetch(base + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [GEMINI], token_endpoint_auth_method: 'client_secret_basic' }) }), made = await reg.json();
+    await check('Gemini can register and is told no secret is used', () => { assert.equal(reg.status, 201); assert.equal(made.token_endpoint_auth_method, 'none'); });
+    const who = browser(); await signUp(who, 'gemini'); const q = ask(made.client_id, { redirect_uri: GEMINI }), screen = await enter(who, q.params);
+    await check('The Allow page says Google Gemini, whatever name the app gave', () => { assert.match(screen, /Allow Google Gemini to use Company gemini/); assert.match(screen, /oauth-redirect\.googleusercontent\.com/); });
+    const to = await goneTo(await post('/oauth/allow', { ...inputs(screen), level: 'full', decision: 'allow' }, { cookie: who.cookie }));
+    const basic = { authorization: 'Basic ' + Buffer.from(made.client_id + ':').toString('base64') }, form = { grant_type: 'authorization_code', code: to.searchParams.get('code'), redirect_uri: GEMINI };
+    const wrong = await post('/oauth/token', { ...form, code_verifier: 'x'.repeat(50) }, basic);
+    const got = await post('/oauth/token', { ...form, code_verifier: q.verifier }, basic), keys = await got.json();
+    await check('Gemini gets access only with the right code check', () => { assert.equal(to.origin + to.pathname, GEMINI); assert.equal(to.searchParams.get('state'), 'st&te'); assert.equal(wrong.status, 400); assert.equal(got.status, 200, JSON.stringify(keys)); });
+    const seen = await rpc(keys.access_token, 'tools/call', { name: 'account_overview', arguments: {} });
+    await check('Gemini sees only its own company', () => { const text = seen.data.result.content[0].text; assert.match(text, /Company gemini/); assert.ok(!/Company (alpha|beta)/.test(text)); });
+    const renewed = await post('/oauth/token', { grant_type: 'refresh_token', refresh_token: keys.refresh_token }, basic); await check('Gemini can stay connected', () => assert.equal(renewed.status, 200));
+    const mixed = (await authorize({ ...q.params, client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata' }, who.cookie)).status; await check("Claude's name cannot be used with Gemini's address", () => assert.equal(mixed, 400)); }
   for (const fine of ['https://chatgpt.com/connector_platform_oauth_redirect', 'https://chatgpt.com/connector/oauth/abc_123', 'http://localhost:4123/callback']) { const r = await register(fine); await check('Return address accepted: ' + fine, () => assert.equal(r.status, 201)); }
   const { client_id: clientId } = (await register()).data, request = ask(clientId);
   const first = await authorize(request.params), firstPage = await first.text();

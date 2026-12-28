@@ -15,13 +15,16 @@ const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(Strin
 const problem = (error, description, status = 400) => Object.assign(new Error(description), { oauth: error, status });
 const cleanName = value => String(value || '').replace(/[^\p{L}\p{M}\p{N} ._()-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
 
-// Only addresses that belong to Claude, ChatGPT, or a program on the person's own computer.
+// Only addresses that belong to Claude, ChatGPT, Gemini, or a program on the person's own computer.
+// Gemini's address is from developers.google.com/connected-apps/mcp/oauth. Its test addresses are left out.
+const GEMINI_HOST = 'oauth-redirect.googleusercontent.com';
 export function redirectAllowed(value) {
   let url; try { url = new URL(value); } catch { return false; }
   if (url.username || url.password || url.hash || url.search) return false;
   if (url.protocol === 'https:' && !url.port) {
     if (['claude.ai', 'claude.com'].includes(url.hostname)) return url.pathname === '/api/mcp/auth_callback';
     if (url.hostname === 'chatgpt.com') return url.pathname === '/connector_platform_oauth_redirect' || /^\/connector\/oauth\/[A-Za-z0-9_-]{1,200}$/.test(url.pathname);
+    if (url.hostname === GEMINI_HOST) return /^\/[ra]\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$/.test(url.pathname);
     return false;
   }
   return isLoopback(url) && /^\/[A-Za-z0-9/_-]{0,100}$/.test(url.pathname);
@@ -87,7 +90,7 @@ export function createOAuth({ getAccess, dispatch, origin, usersFile }) {
       // because an app named by a Claude or ChatGPT address may only return to that same company's fixed address,
       // or to the person's own computer.
       const chatgpt = url.hostname === 'chatgpt.com';
-      return { id, name: chatgpt ? 'ChatGPT' : 'Claude', accepts: value => { const to = new URL(value); return isLoopback(to) || (to.hostname === 'chatgpt.com') === chatgpt; } };
+      return { id, name: chatgpt ? 'ChatGPT' : 'Claude', accepts: value => { const to = new URL(value); return isLoopback(to) || (chatgpt ? to.hostname === 'chatgpt.com' : ['claude.ai', 'claude.com'].includes(to.hostname)); } };
     }
     const row = store().scalar('SELECT * FROM ai_clients WHERE id=?', id);
     if (!row) throw problem('invalid_client', 'Unknown app. Remove the connection in your AI app and add it again.', 401);
@@ -98,14 +101,17 @@ export function createOAuth({ getAccess, dispatch, origin, usersFile }) {
     const url = new URL(redirect);
     if (url.hostname === 'chatgpt.com') return 'ChatGPT';
     if (['claude.ai', 'claude.com'].includes(url.hostname)) return 'Claude';
+    if (url.hostname === GEMINI_HOST) return 'Google Gemini';
     return (client.name || 'An app') + ' on this computer';
   }
 
   function register(body) {
     if (!limit('register', 600, 60 * MINUTE)) throw problem('temporarily_unavailable', 'Too many new connections. Try again later.', 429);
     const redirects = Array.isArray(body?.redirect_uris) ? [...new Set(body.redirect_uris.map(String))] : [];
-    if (!redirects.length || redirects.length > 10 || !redirects.every(redirectAllowed)) throw problem('invalid_redirect_uri', 'Only Claude, ChatGPT and apps on your own computer can connect.');
-    if (body.token_endpoint_auth_method && body.token_endpoint_auth_method !== 'none') throw problem('invalid_client_metadata', 'Use token_endpoint_auth_method none.');
+    if (!redirects.length || redirects.length > 10 || !redirects.every(redirectAllowed)) throw problem('invalid_redirect_uri', 'Only Claude, ChatGPT, Gemini and apps on your own computer can connect.');
+    // Gemini may ask for a client secret. It is told that none is used, as RFC 7591 allows; the code check (PKCE) protects it.
+    const gemini = redirects.every(value => new URL(value).hostname === GEMINI_HOST);
+    if (!gemini && body.token_endpoint_auth_method && body.token_endpoint_auth_method !== 'none') throw problem('invalid_client_metadata', 'Use token_endpoint_auth_method none.');
     const id = 'inv_' + randomBytes(18).toString('base64url'), at = now(), name = cleanName(body.client_name) || 'AI app';
     store().run('INSERT INTO ai_clients(id,name,redirects_json,created_at) VALUES(?,?,?,?)', id, name, JSON.stringify(redirects), at);
     return { client_id: id, client_id_issued_at: Math.floor(at / 1000), client_name: name, redirect_uris: redirects, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: SCOPE };
@@ -217,7 +223,7 @@ export function createOAuth({ getAccess, dispatch, origin, usersFile }) {
       const company = access.primaryMembership(actor.userId);
       return html(res, 200, allowPage({ app, returnTo: new URL(params.redirect_uri).host, company: company?.name || 'your company', user: actor.displayName || actor.username, params, csrf: formMark(actor, params), switchUrl: '/oauth/authorize?' + query(params) }));
     }
-    if (req.method !== 'POST') return html(res, 405, messagePage('Not available', 'Start the connection from Claude or ChatGPT.'));
+    if (req.method !== 'POST') return html(res, 405, messagePage('Not available', 'Start the connection from Claude, ChatGPT or Gemini.'));
     if (!fromHere(req)) return html(res, 403, messagePage('Not allowed', 'This form was sent from another website.'));
     const form = new URLSearchParams(await readBody(req));
     const { params, client, app, refused } = await checkRequest(form);
@@ -255,6 +261,9 @@ export function createOAuth({ getAccess, dispatch, origin, usersFile }) {
       const text = await readBody(req);
       if (p === '/oauth/register') { let body; try { body = JSON.parse(text); } catch { throw problem('invalid_client_metadata', 'Send JSON.'); } return json(res, 201, register(body)); }
       const input = new URLSearchParams(text);
+      // Some apps send their app id in the Authorization header instead of the form. No secret is used or checked.
+      const basic = /^Basic ([A-Za-z0-9+/=]{1,600})$/.exec(req.headers.authorization || '');
+      if (basic && !input.get('client_id')) { try { input.set('client_id', decodeURIComponent(Buffer.from(basic[1], 'base64').toString('utf8').split(':')[0])); } catch { throw problem('invalid_client', 'Unknown app.', 401); } }
       if (p === '/oauth/token') return json(res, 200, token(input));
       if (p === '/oauth/revoke') {
         const row = store().scalar('SELECT grant_id FROM ai_tokens WHERE token_hash=?', sha(input.get('token') || ''));
