@@ -7,7 +7,7 @@ const MINUTE = 60e3, DAY = 864e5;
 const CODE_LIFE = 5 * MINUTE, ACCESS_LIFE = 60 * MINUTE, REFRESH_LIFE = 90 * DAY, REFRESH_GRACE = MINUTE;
 const SCOPE = 'invoicey';
 const PARAMS = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'scope', 'state', 'resource'];
-const CLIENT_DOCUMENT_HOSTS = new Set(['claude.ai', 'claude.com', 'chatgpt.com']);
+const CLIENT_DOCUMENT_HOSTS = new Set(['claude.ai', 'claude.com', 'chatgpt.com', 'antigravity.google']);
 
 const sha = value => createHash('sha256').update(String(value)).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
@@ -17,6 +17,8 @@ const cleanName = value => String(value || '').replace(/[^\p{L}\p{M}\p{N} ._()-]
 
 // Only addresses that belong to Claude, ChatGPT, Gemini, or a program on the person's own computer.
 // Gemini's address is from developers.google.com/connected-apps/mcp/oauth. Its test addresses are left out.
+// Antigravity is Google's free Gemini app for computers. It names itself by one fixed address and returns to one fixed page.
+const ANTIGRAVITY = 'antigravity.google';
 const GEMINI_HOST = 'oauth-redirect.googleusercontent.com';
 export function redirectAllowed(value) {
   let url; try { url = new URL(value); } catch { return false; }
@@ -24,6 +26,7 @@ export function redirectAllowed(value) {
   if (url.protocol === 'https:' && !url.port) {
     if (['claude.ai', 'claude.com'].includes(url.hostname)) return url.pathname === '/api/mcp/auth_callback';
     if (url.hostname === 'chatgpt.com') return url.pathname === '/connector_platform_oauth_redirect' || /^\/connector\/oauth\/[A-Za-z0-9_-]{1,200}$/.test(url.pathname);
+    if (url.hostname === ANTIGRAVITY) return url.pathname === '/oauth-callback';
     if (url.hostname === GEMINI_HOST) return /^\/[ra]\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$/.test(url.pathname);
     return false;
   }
@@ -85,10 +88,14 @@ export function createOAuth({ getAccess, dispatch, origin, usersFile }) {
   async function findClient(id) {
     if (/^https:\/\//.test(id)) {
       let url; try { url = new URL(id); } catch { throw problem('invalid_client', 'Unknown app.'); }
-      if (!CLIENT_DOCUMENT_HOSTS.has(url.hostname) || url.port || url.username || url.search || url.hash || url.href !== id) throw problem('invalid_client', 'Only Claude and ChatGPT can connect this way.');
+      if (!CLIENT_DOCUMENT_HOSTS.has(url.hostname) || url.port || url.username || url.search || url.hash || url.href !== id) throw problem('invalid_client', 'Only Claude, ChatGPT and Antigravity can connect this way.');
       // The document itself is not read: the hosting server is refused by those sites. It is not needed for safety,
       // because an app named by a Claude or ChatGPT address may only return to that same company's fixed address,
       // or to the person's own computer.
+      if (url.hostname === ANTIGRAVITY) {
+        if (url.pathname !== '/oauth/client-metadata.json') throw problem('invalid_client', 'Unknown app.');
+        return { id, name: 'Google Antigravity', accepts: value => new URL(value).hostname === ANTIGRAVITY };
+      }
       const chatgpt = url.hostname === 'chatgpt.com';
       return { id, name: chatgpt ? 'ChatGPT' : 'Claude', accepts: value => { const to = new URL(value); return isLoopback(to) || (chatgpt ? to.hostname === 'chatgpt.com' : ['claude.ai', 'claude.com'].includes(to.hostname)); } };
     }
@@ -102,6 +109,7 @@ export function createOAuth({ getAccess, dispatch, origin, usersFile }) {
     if (url.hostname === 'chatgpt.com') return 'ChatGPT';
     if (['claude.ai', 'claude.com'].includes(url.hostname)) return 'Claude';
     if (url.hostname === GEMINI_HOST) return 'Google Gemini';
+    if (url.hostname === ANTIGRAVITY) return 'Google Antigravity (Gemini)';
     return (client.name || 'An app') + ' on this computer';
   }
 

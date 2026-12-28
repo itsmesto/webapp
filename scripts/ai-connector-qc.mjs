@@ -80,6 +80,14 @@ try {
     await check('Gemini sees only its own company', () => { const text = seen.data.result.content[0].text; assert.match(text, /Company gemini/); assert.ok(!/Company (alpha|beta)/.test(text)); });
     const renewed = await post('/oauth/token', { grant_type: 'refresh_token', refresh_token: keys.refresh_token }, basic); await check('Gemini can stay connected', () => assert.equal(renewed.status, 200));
     const mixed = (await authorize({ ...q.params, client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata' }, who.cookie)).status; await check("Claude's name cannot be used with Gemini's address", () => assert.equal(mixed, 400)); }
+  { const AG = 'https://antigravity.google/oauth/client-metadata.json', AG_BACK = 'https://antigravity.google/oauth-callback', who = browser(); await signUp(who, 'gravity');
+    const q = ask(AG, { redirect_uri: AG_BACK }), screen = await enter(who, q.params), to = await goneTo(await post('/oauth/allow', { ...inputs(screen), level: 'full', decision: 'allow' }, { cookie: who.cookie }));
+    const got = await exchange({ grant_type: 'authorization_code', code: to.searchParams.get('code'), client_id: AG, redirect_uri: AG_BACK, code_verifier: q.verifier, resource: base + '/mcp' });
+    await check('Antigravity (Gemini on a computer) can connect', () => { assert.match(screen, /Allow Google Antigravity \(Gemini\) to use Company gravity/); assert.equal(to.origin + to.pathname, AG_BACK); assert.equal(got.status, 200, JSON.stringify(got.data)); });
+    const seen = (await rpc(got.data.access_token, 'tools/call', { name: 'account_overview', arguments: {} })).data.result.content[0].text;
+    await check('Antigravity sees only its own company', () => { assert.match(seen, /Company gravity/); assert.ok(!/Company (alpha|beta|gemini)/.test(seen)); });
+    const mixes = []; for (const [id, back] of [[AG, CALLBACK], [AG, 'https://antigravity.google/other'], ['https://claude.ai/oauth/mcp-oauth-client-metadata', AG_BACK], ['https://chatgpt.com/oauth/client.json', AG_BACK], ['https://antigravity.google/evil.json', AG_BACK]]) mixes.push((await authorize({ ...q.params, client_id: id, redirect_uri: back })).status);
+    await check('Antigravity cannot be mixed with another app or address', () => assert.deepEqual(mixes, [400, 400, 400, 400, 400])); }
   for (const fine of ['https://chatgpt.com/connector_platform_oauth_redirect', 'https://chatgpt.com/connector/oauth/abc_123', 'http://localhost:4123/callback']) { const r = await register(fine); await check('Return address accepted: ' + fine, () => assert.equal(r.status, 201)); }
   const { client_id: clientId } = (await register()).data, request = ask(clientId);
   const first = await authorize(request.params), firstPage = await first.text();

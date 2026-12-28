@@ -15,3 +15,5 @@
 .ai-row div{display:flex;flex-direction:column;flex:1;min-width:0}
 .ai-row span{font-size:13px;opacity:.8}
 @media(max-width:560px){.ai-address{flex-direction:column}.ai-address .button{min-height:44px}.ai-address input{min-height:44px;flex:none}}
+.ai-config{margin:8px 0;padding:10px 12px;overflow-x:auto;border:1px solid #a9cdbc;border-radius:10px;background:#f2f8f5;color:#173c2e;font-size:13px;line-height:1.5;user-select:all}
+[data-theme="dark"] .ai-config{background:#16261f;border-color:#3f6b59;color:#e3efe9}
