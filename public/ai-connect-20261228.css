@@ -1,0 +1,17 @@
+.ai-panel[hidden]{display:none}
+.ai-panel h3{margin:20px 0 6px;font-size:15px}
+.ai-example{margin:0 0 16px;font-size:16px;font-weight:600;line-height:1.5}
+.ai-label{display:block;font-weight:600;margin-bottom:6px}
+.ai-address{display:flex;gap:8px;max-width:620px}
+.ai-address input{flex:1;min-width:0;min-height:42px;padding:8px 12px;border:1px solid var(--border,#dfe5e2);border-radius:.6rem;background:transparent;color:inherit;font-family:ui-monospace,Consolas,monospace;font-size:15px}
+.ai-steps{max-width:620px;border-top:1px solid rgba(120,145,135,.3);padding:4px 0;margin-top:14px}
+.ai-steps+.ai-steps{margin-top:0}
+.ai-asks{margin:6px 0 0;padding-left:22px;max-width:620px;line-height:1.7}
+.ai-steps summary{cursor:pointer;font-weight:700;min-height:44px;align-content:center}
+.ai-steps ol{margin:8px 0;padding-left:22px;line-height:1.7}
+.ai-steps p,.ai-safe{margin:6px 0 0;max-width:620px;line-height:1.6}
+.ai-safe{margin-top:16px}
+.ai-row{display:flex;align-items:center;gap:14px;padding:10px 0;border-top:1px solid rgba(120,145,135,.3)}
+.ai-row div{display:flex;flex-direction:column;flex:1;min-width:0}
+.ai-row span{font-size:13px;opacity:.8}
+@media(max-width:560px){.ai-address{flex-direction:column}.ai-address .button{min-height:44px}.ai-address input{min-height:44px;flex:none}}

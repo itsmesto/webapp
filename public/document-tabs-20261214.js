@@ -23,8 +23,17 @@
   };
   function pickQuotation(){
     const open=arr('quotations').filter(q=>!invoiceyIsProforma(q)&&!q.invoice_id).sort((a,b)=>b.quote_date.localeCompare(a.quote_date));
-    const rows=open.map(q=>'<tr><td class="table-primary">'+esc(q.number)+'</td><td>'+esc(customer(q.customer_id)?.name||'—')+'</td><td>'+dateFmt(q.quote_date)+'</td><td class="amount-cell">'+money(q.total)+'</td><td><button class="button small" data-action="convert-quote" data-id="'+esc(q.id)+'">Make proforma</button></td></tr>');
+    const rows=open.map(q=>'<tr><td class="table-primary">'+esc(q.number)+'</td><td>'+esc(customer(q.customer_id)?.name||'—')+'</td><td>'+dateFmt(q.quote_date)+'</td><td class="amount-cell">'+money(q.total)+'</td><td><button class="button small" data-action="convert-quote" data-make-proforma data-id="'+esc(q.id)+'">Make proforma</button></td></tr>');
     showContentModal('New proforma invoice','A proforma is made from a quotation, so its items, customer and project stay connected.',table(['QUOTATION','CUSTOMER','DATE','TOTAL',''],rows,'No open quotations. Create a quotation first.')+'<div class="detail-actions"><button class="button" data-action="new-quote">+ New quotation</button></div>',{wide:true});
   }
+  // "Make proforma" opens the convert form with the proforma choice already made.
+  document.addEventListener('click',event=>{
+    if(!event.target.closest('[data-make-proforma]'))return;
+    let tries=0;const timer=setInterval(()=>{
+      const select=document.querySelector('#modalRoot [name="targetDocument"]');
+      if(select){clearInterval(timer);if(select.value!=='proforma'&&[...select.options].some(o=>o.value==='proforma')){select.value='proforma';select.dispatchEvent(new Event('change',{bubbles:true}));}}
+      else if(++tries>40)clearInterval(timer);
+    },50);
+  },true);
   document.addEventListener('click',event=>{if(event.target.closest('[data-action="new-proforma"]')){event.preventDefault();pickQuotation();}});
 })();

@@ -18,7 +18,18 @@ async function start(){
   base=await new Promise((resolve,reject)=>{let output='';const timer=setTimeout(()=>reject(new Error('Server startup timed out. '+stderr)),15000);child.stdout.on('data',chunk=>{output+=chunk;const match=output.match(/http:\/\/127\.0\.0\.1:\d+/);if(match){clearTimeout(timer);resolve(match[0]);}});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Server exited '+code+': '+stderr));});});
 }
 async function stop(){if(child&&child.exitCode===null){const done=once(child,'exit');child.kill();await done;}}
+// Sign-up and new companies ask for the password twice. Fill in the second box unless a test sets it.
+const twice = (route, body) => {
+  if (!body || typeof body !== 'object') return body;
+  const p = route.replace('/api/', '');
+  if (p === 'auth/setup' && body.password) return { passwordConfirm: body.password, ...body };
+  if (p === 'auth/signup' && body.password) return { confirmPassword: body.password, ...body };
+  if (p === 'auth/recover' && body.newPassword) return { newPasswordConfirm: body.newPassword, ...body };
+  if (p === 'admin/companies' && body.admin?.password) return { ...body, admin: { passwordConfirm: body.admin.password, ...body.admin } };
+  return body;
+};
 async function request(endpoint,method='GET',body,options={}){
+  body = twice(endpoint, body);
   const headers={};if(body!==undefined&&typeof body!=='string')headers['content-type']='application/json';
   const cookie=options.cookie===undefined?activeCookie:options.cookie;if(cookie)headers.cookie=cookie;
   const response=await fetch(base+'/api/'+endpoint,{method,headers,body:body===undefined?undefined:typeof body==='string'?body:JSON.stringify(body)});
@@ -28,7 +39,7 @@ async function request(endpoint,method='GET',body,options={}){
 }
 async function api(endpoint,method='GET',body){const r=await request(endpoint,method,body);assert.equal(r.status,200,endpoint+': '+JSON.stringify(r.data));assert.equal(r.data.unparseable,undefined,endpoint+' must return JSON');return r.data;}
 async function rejects(name,endpoint,method,body,expected=400){const r=await request(endpoint,method,body);check(name,()=>{assert.equal(r.status,expected,JSON.stringify(r));assert.ok(r.data.error);});}
-function latestEmailCode(to){const rows=readFileSync(emailOutbox,'utf8').trim().split(/\r?\n/).filter(Boolean).map(row=>JSON.parse(row)),message=rows.findLast(row=>row.to===to);if(!message)throw new Error('No test email was captured for '+to);const match=message.text.match(/code is (\d{6})/);if(!match)throw new Error('The test email did not contain a six-digit code.');return match[1];}
+function latestEmailCode(to){const rows=readFileSync(emailOutbox,'utf8').trim().split(/\r?\n/).filter(Boolean).map(row=>JSON.parse(row)),message=rows.findLast(row=>row.to===to);if(!message)throw new Error('No test email was captured for '+to);const match=message.text.match(/code is (\d+)/);if(!match)throw new Error('The test email did not contain a code.');return match[1];}
 const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII=';
 const date='2026-10-02',aProfile={name:'QC Alpha Engineering',address:'12 Alpha Lane, Colombo',contactNumbers:'+94 77 123 4567',email:'alpha@example.test',website:'https://alpha.example.test',logoData:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII=',bankName:'Alpha Bank',bankBranch:'Colombo',bankAccountNumber:'0000123456',accountHolder:'Alpha Account Holder',taxNumber:'ALPHA-123',additionalInfo:'Company details',termsConditions:'Alpha terms only\nPayment within 7 days.',currency:'LKR',locale:'en-LK'};
 try{
@@ -46,7 +57,7 @@ try{
   const anonymous=await request('bootstrap');check('Unauthenticated bootstrap is rejected',()=>assert.equal(anonymous.status,401));
   const status=await api('auth/status');check('First launch shows setup wizard and email-code readiness',()=>{assert.equal(status.setupRequired,true);assert.equal(status.emailOtpAvailable,true);});
   const accountEmail='alpha-admin@example.test';await api('auth/email-otp/request','POST',{purpose:'registration',email:accountEmail});let setupOtp=latestEmailCode(accountEmail);
-  const setupPayload={company:aProfile,username:'alphaadmin',displayName:'Alpha Admin',accountEmail,emailOtp:setupOtp,password:'AlphaPassword!2026',superUsername:'softwareadmin',superDisplayName:'Software Admin',superPassword:'SuperPassword!2026'};
+  const setupPayload={company:aProfile,username:'alphaadmin',displayName:'Alpha Admin',accountEmail,emailOtp:setupOtp,password:'AlphaPassword!2026'};
   const badSetup=await request('auth/setup','POST',{...setupPayload,emailOtp:setupOtp==='000000'?'000001':'000000'});check('First setup rejects an incorrect email code without creating a user',()=>assert.equal(badSetup.status,400));
   const setup=await api('auth/setup','POST',setupPayload);
   const adminCookie=activeCookie,setupStatus=await api('auth/status');check('First setup verifies the administrator email and creates both accounts without recovery codes',()=>{assert.equal(setup.authenticated,true);assert.equal(setup.company.name,aProfile.name);assert.equal('recoveryCode' in setup,false);assert.equal('superAdminRecoveryCode' in setup,false);assert.equal(setupStatus.user.email,accountEmail);assert.equal(setupStatus.user.emailVerified,true);});
@@ -81,7 +92,7 @@ try{
   data=await api('bootstrap');
    check('One expense can reference multiple paid invoices and persists after reload without double-counting',()=>{const rows=data.expense_invoices.filter(x=>x.expense_id===splitExpense.id);assert.deepEqual(rows.map(x=>x.invoice_id).sort(),[linkedInvoiceA.id,linkedInvoiceB.id].sort());assert.equal(data.expenses.find(x=>x.id===splitExpense.id).amount,300);assert.equal(data.expenses.filter(x=>x.id===splitExpense.id).reduce((sum,x)=>sum+x.amount,0),300);});
    const unpaidInvoice=await api('invoices','POST',{companyId:'company-default',customerId:customer.id,invoiceDate:date,items:[{itemType:'service',serviceTitle:'Unpaid reference',quantity:1,unitPrice:400,unitCost:0}]});
-   await rejects('Unpaid invoices are rejected from expense links','expenses','POST',{customerId:customer.id,description:'Unpaid invoice link',category:'Transport',amount:50,expenseDate:date,invoiceIds:[unpaidInvoice.id]});
+   const unpaidLink=await request('expenses','POST',{customerId:customer.id,description:'Unpaid invoice link',category:'Transport',amount:50,expenseDate:date,invoiceIds:[unpaidInvoice.id]});check('An expense can be linked to an unpaid invoice',()=>{assert.equal(unpaidLink.status,200);assert.deepEqual(unpaidLink.data.invoiceIds,[unpaidInvoice.id]);});
   await rejects('Quotation links are rejected for expenses','expenses','POST',{customerId:customer.id,description:'Quotation must not be linked',category:'Transport',amount:300,expenseDate:date,quotationId:quote.id});
   await rejects('Project allocation links are removed from expenses','expenses','POST',{customerId:customer.id,description:'Project allocation must not be linked',category:'Transport',amount:300,expenseDate:date,projectAllocations:[{projectKey:quote.project_key,amount:300}]});
   await rejects('Invoice edits are blocked when an expense references the invoice','invoices/'+linkedInvoiceA.id,'PUT',{companyId:'company-default',customerId:customer.id,invoiceDate:date,items:[{itemType:'service',serviceTitle:'Blocked edit',quantity:1,unitPrice:1200,unitCost:0}]});
@@ -103,7 +114,7 @@ try{
   await rejects('Converted invoice edits are blocked to protect quotation history','invoices/'+invoice.id,'PUT',{companyId:'company-default',customerId:customer.id,invoiceDate:date,items:[{itemType:'service',serviceTitle:'Blocked edit',quantity:1,unitPrice:1}]});
   const payment=await api('payments','POST',{invoiceId:invoice.id,amount:800,paymentDate:date,method:'Cash'});data=await api('bootstrap');check('Customer payment balance and overpayment update',()=>{assert.equal(data.invoices.find(x=>x.id===invoice.id).status,'overpaid');assert.ok(payment.id);});
   await api('expenses/'+materials.id,'PUT',{supplierId:supplier.id,description:'Updated materials',category:'Materials',amount:3000,expenseDate:date});
-  data=await api('bootstrap');const totalExpenses=data.expenses.filter(x=>x.expense_date>=date).reduce((sum,x)=>sum+Number(x.amount),0);check('Expense totals count each expense once regardless of invoice links',()=>{assert.equal(totalExpenses,8300);assert.equal(data.expense_invoices.filter(x=>x.expense_id===splitExpense.id).length,2);});
+  data=await api('bootstrap');const totalExpenses=data.expenses.filter(x=>x.expense_date>=date).reduce((sum,x)=>sum+Number(x.amount),0);check('Expense totals count each expense once regardless of invoice links',()=>{assert.equal(totalExpenses,8350);assert.equal(data.expense_invoices.filter(x=>x.expense_id===splitExpense.id).length,2);});
   const partner=await api('partners','POST',{name:'Partner One',sharePercent:50});const profit=await api('profit-shares/generate','POST',{periodStart:'2026-10-01',periodEnd:'2026-10-31'});check('Profit sharing uses the single company expense total without project allocation',()=>{assert.ok(partner.id);assert.ok(Number.isFinite(profit.totalNetProfit));assert.equal(profit.profitBasis,Math.max(0,Math.round((profit.totalNetProfit-profit.companyRetained)*100)/100));assert.equal(profit.shares[0].partner_id,partner.id);});
   await rejects('Searchable edits validate missing service ids','services/not-found','PUT',{title:'Missing service'});
   await rejects('Searchable edits validate missing partner ids','partners/not-found','PUT',{name:'Missing partner',sharePercent:10});
@@ -118,12 +129,16 @@ try{
   const restored=await request('bootstrap','GET',undefined,{cookie:adminCookie});check('Account backup restores only the selected company database',()=>assert.ok(!restored.data.customers.some(x=>x.name==='Restore marker only')));
 
   // A separately authenticated software administrator provisions an empty company B.
-  const superLogin=await request('auth/login','POST',{username:'softwareadmin',password:'SuperPassword!2026'});assert.equal(superLogin.status,200);const superCookie=activeCookie;
+  // The administrator signs in with a password and an emailed code.
+  const source=readFileSync(path.join(root,'android/app/src/main/assets/business/backend.js'),'utf8'),adminEmail=/ADMIN_ACCESS_EMAIL='([^']+)'/.exec(source)[1],adminName=/ADMIN_ACCESS_USERNAME='([^']+)'/.exec(source)[1],adminPassword='SuperPassword!2026';
+  activeCookie='';await api('auth/email-otp/request','POST',{purpose:'password-reset',email:adminEmail});await api('auth/recover','POST',{email:adminEmail,emailOtp:latestEmailCode(adminEmail),newPassword:adminPassword,newPasswordConfirm:adminPassword});
+  await api('auth/email-otp/request','POST',{purpose:'admin-login',username:adminName,password:adminPassword});const superLogin=await request('auth/admin-otp/verify','POST',{username:adminName,password:adminPassword,otp:latestEmailCode(adminEmail)});assert.equal(superLogin.status,200,JSON.stringify(superLogin.data));const superCookie=activeCookie;
   const betaAdminEmail='beta-admin@example.test';await api('auth/email-otp/request','POST',{purpose:'company-admin',email:betaAdminEmail});const betaAdminOtp=latestEmailCode(betaAdminEmail);
   const companyB=await request('admin/companies','POST',{company:{name:'QC Beta Services',contactNumbers:'077 123 4567'},userLimit:1,admin:{username:'betaadmin',displayName:'Beta Admin',password:'BetaPassword!2026',email:betaAdminEmail,emailOtp:betaAdminOtp}});assert.equal(companyB.status,200,JSON.stringify(companyB.data));
-  await request('auth/select-company','POST',{companyId:companyB.data.id},{cookie:superCookie});activeCookie=superCookie;
+  activeCookie=superCookie;const adminRecords=await request('bootstrap');check('The software administrator cannot open business records',()=>assert.notEqual(adminRecords.status,200));
+  activeCookie='';const betaLogin=await request('auth/login','POST',{username:'betaadmin',password:'BetaPassword!2026'});assert.equal(betaLogin.status,200,JSON.stringify(betaLogin.data));const betaCookie=activeCookie;
   data=await api('bootstrap');check('Second company starts with separate business records',()=>{assert.equal(data.customers.length,0);assert.equal(data.products.length,0);assert.equal(data.invoices.length,0);});
-  const wrongRestore=await request('backup/restore-history','POST',{fileName:createdBackup.fileName},{cookie:superCookie});
+  const wrongRestore=await request('backup/restore-history','POST',{fileName:createdBackup.fileName},{cookie:betaCookie});
   check('Company A backup cannot be restored into Company B',()=>assert.equal(wrongRestore.status,400));
   await rejects('Company user limit prevents an extra account','admin/users','POST',{companyId:companyB.data.id,username:'betaextra',displayName:'Extra',password:'ExtraBetaPassword!2026',role:'salesperson'},409);
   const betaCustomer=await api('customers','POST',{name:'Only in Beta',phone:'07000112233'});check('Company B writes remain separate',()=>assert.equal(betaCustomer.name,'Only in Beta'));

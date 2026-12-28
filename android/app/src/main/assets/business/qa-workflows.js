@@ -20,7 +20,16 @@
     try { fn(); results.push({name, status: 'passed'}); }
     catch (error) { results.push({name, status: 'failed', error: error.message}); }
   };
+  // Passwords are entered twice. Fill in the second box unless a check sets it.
+  const twice = (endpoint, body) => {
+    if (endpoint === 'auth/setup') return {passwordConfirm: body.password, ...body};
+    if (endpoint === 'auth/signup') return {confirmPassword: body.password, ...body};
+    if (endpoint === 'auth/recover') return {newPasswordConfirm: body.newPassword, ...body};
+    if (endpoint === 'admin/companies' && body?.admin) return {...body, admin: {passwordConfirm: body.admin.password, ...body.admin}};
+    return body;
+  };
   const request = async (endpoint, method = 'GET', body) => {
+    body = twice(endpoint, body);
     const binary = body instanceof Uint8Array || body instanceof ArrayBuffer;
     const response = await fetch('/api/' + endpoint, {method,
       headers: body === undefined ? {} : {'content-type': binary ? (endpoint === 'backup/restore-upload' ? 'application/octet-stream' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') : 'application/json'},
@@ -42,6 +51,11 @@
   const login = username => api('auth/login', 'POST', {username, password});
   const logout = () => api('auth/logout', 'POST', {});
   const snapshot = () => api('bootstrap');
+  const sendEmailCode = async (email, purpose = 'registration', extra = {}) => {
+    await api('auth/email-otp/request', 'POST', {purpose, ...extra, email});
+    if (typeof window.testEmailCode !== 'function') throw new Error('Test mail transport did not provide the expected verification code.');
+    return window.testEmailCode(email);
+  };
   const nativeReporter = async report => {
     if (!window.InvoiceyNative || typeof window.InvoiceyNative.call !== 'function') return;
     const response = JSON.parse(window.InvoiceyNative.call('env', '{}'));
@@ -66,10 +80,10 @@
       const anonymous = await request('bootstrap');
       check('Anonymous requests cannot read business records', () => equal(anonymous.status, 401, 'Anonymous bootstrap'));
       stage = 'setup';
-      const setup = await api('auth/setup', 'POST', {company: profile, username: 'androidqaadmin', displayName: 'Android QA Admin', password, recoveryCode: recovery, recoveryCodeConfirm: recovery,
-        superUsername: 'androidqasuper', superDisplayName: 'Android QA Software Admin', superPassword: password, superRecoveryCode: recovery, superRecoveryCodeConfirm: recovery});
+      const adminEmail = 'android-qa-admin@example.test', setupOtp = await sendEmailCode(adminEmail);
+      const setup = await api('auth/setup', 'POST', {company: profile, username: 'androidqaadmin', displayName: 'Android QA Admin', accountEmail: adminEmail, emailOtp: setupOtp, password});
       const companyA = setup.company.id;
-      check('First setup creates company administrator and separate super administrator', () => {equal(setup.authenticated, true, 'Authenticated'); equal(setup.company.name, profile.name, 'Company'); assert(setup.recoveryCode, 'Admin recovery code'); assert(setup.superAdminRecoveryCode, 'Super administrator recovery code'); });
+      check('First setup creates the company administrator without recovery codes', () => {equal(setup.authenticated, true, 'Authenticated'); equal(setup.company.name, profile.name, 'Company'); equal('recoveryCode' in setup, false, 'No recovery code'); equal('superAdminRecoveryCode' in setup, false, 'No super-admin recovery code'); });
       await api('companies/company-default', 'PUT', profile);
       await api('settings', 'PUT', {currency: 'LKR', locale: 'en-LK'});
       let data = await snapshot();
@@ -137,29 +151,48 @@
       check('Backup restore retains invoice and receipt and removes later data', () => {assert(data.invoices.some(row => row.id === invoice.id), 'Invoice'); assert(data.expense_attachments.some(row => row.expense_id === labour.id), 'Receipt'); assert(!data.customers.some(row => row.name === 'Restore marker only'), 'Post-backup marker'); });
       await rejected('Corrupt private account backup is rejected', 'backup/restore-upload', 'POST', new Uint8Array([80, 75, 0, 0, 0]));
       stage = 'separation';
-      await logout(); await login('androidqasuper');
-      const companyB = await api('admin/companies', 'POST', {company: {name: 'Android QA Beta'}, userLimit: 1, admin: {username: 'androidqabeta', displayName: 'Beta Admin', password, recoveryCode: recovery, recoveryCodeConfirm: recovery}});
-      await api('auth/select-company', 'POST', {companyId: companyB.id});
+      await logout();
+      // The software administrator signs in with a password and an emailed code.
+      const platform = window.testAdmin;
+      if (!platform) throw new Error('Test transport did not provide the administrator account.');
+      const platformOtp = await sendEmailCode(platform.email, 'password-reset');
+      await api('auth/recover', 'POST', {email: platform.email, emailOtp: platformOtp, newPassword: password});
+      await api('auth/email-otp/request', 'POST', {purpose: 'admin-login', username: platform.username, password});
+      await api('auth/admin-otp/verify', 'POST', {username: platform.username, password, otp: window.testEmailCode(platform.email)});
+      const betaEmail = 'android-qa-beta@example.test', betaOtp = await sendEmailCode(betaEmail, 'company-admin');
+      const companyB = await api('admin/companies', 'POST', {company: {name: 'Android QA Beta', contactNumbers: '077 123 4567'}, userLimit: 1, admin: {username: 'androidqabeta', displayName: 'Beta Admin', password, email: betaEmail, emailOtp: betaOtp}});
+      const adminRecords = await request('bootstrap');
+      check('Software administrator cannot open business records', () => assert(adminRecords.status !== 200, 'Business records'));
+      await logout(); await login('androidqabeta');
       data = await snapshot();
       check('New company has a separate empty business environment', () => {equal(data.customers.length, 0, 'Customers'); equal(data.products.length, 0, 'Products'); equal(data.invoices.length, 0, 'Invoices'); });
       const wrongRestore = await request('backup/restore-history', 'POST', {fileName: createdBackup.fileName});
       check('Company A workbook cannot overwrite company B', () => equal(wrongRestore.status, 400, 'Wrong-company restore'));
-      await rejected('Company user limit prevents extra account', 'admin/users', 'POST', {companyId: companyB.id, username: 'androidqaextra', displayName: 'Extra', password, role: 'salesperson', recoveryCode: recovery, recoveryCodeConfirm: recovery}, 409);
+      await rejected('Company user limit prevents extra account', 'admin/users', 'POST', {companyId: companyB.id, username: 'androidqaextra', displayName: 'Extra', password, role: 'salesperson'}, 409);
       await api('customers', 'POST', {name: 'Only in Beta QA', phone: '07000112233'});
       data = await snapshot();
       check('Beta writes remain in Beta only', () => {equal(data.customers.length, 1, 'Customer count'); equal(data.customers[0].name, 'Only in Beta QA', 'Customer'); });
-      await api('auth/select-company', 'POST', {companyId: companyA}); data = await snapshot();
+      await logout(); await login('androidqaadmin'); data = await snapshot();
       check('Switching to Alpha reloads only Alpha data', () => {assert(data.customers.some(row => row.id === customer.id), 'Alpha customer'); assert(!data.customers.some(row => row.name === 'Only in Beta QA'), 'Beta leakage'); assert(data.invoices.some(row => row.id === invoice.id), 'Alpha invoice'); });
       await logout();
-      const signup = await api('auth/signup', 'POST', {company: {name: 'Android QA Signup'}, username: 'androidqasignup', displayName: 'Signup Admin', password, recoveryCode: recovery, recoveryCodeConfirm: recovery});
+      const signupEmail = 'android-qa-signup@example.test', signupOtp = await sendEmailCode(signupEmail);
+      const signup = await api('auth/signup', 'POST', {company: {name: 'Android QA Signup', contactNumbers: '077 123 4567'}, username: 'androidqasignup', displayName: 'Signup Admin', accountEmail: signupEmail, emailOtp: signupOtp, password});
       data = await snapshot();
-      check('Sign up creates and authenticates isolated company administrator', () => {equal(signup.authenticated, true, 'Authenticated'); equal(data.companies[0].name, 'Android QA Signup', 'Signup company'); equal(data.customers.length, 0, 'Customers'); assert(signup.recoveryCode, 'Recovery code'); });
-      await rejected('Sign up rejects duplicate username', 'auth/signup', 'POST', {company: {name: 'Duplicate QA'}, username: 'androidqasignup', displayName: 'Duplicate', password, recoveryCode: recovery, recoveryCodeConfirm: recovery}, 409);
+      check('Sign up creates and authenticates isolated company administrator without a recovery code', () => {equal(signup.authenticated, true, 'Authenticated'); equal(data.companies[0].name, 'Android QA Signup', 'Signup company'); equal(data.customers.length, 0, 'Customers'); equal('recoveryCode' in signup, false, 'No recovery code'); });
+      const signupStatus = await api('auth/status'); check('New account email is marked verified', () => {equal(signupStatus.user.email, signupEmail, 'Verified email'); equal(signupStatus.user.emailVerified, true, 'Verified status');});
+      await api('auth/email-otp/request', 'POST', {purpose: 'password-reset', email: signupEmail}); const resetOtp = window.testEmailCode(signupEmail);
+      const invalidReset = await request('auth/recover', 'POST', {email: signupEmail, emailOtp: resetOtp === '000000' ? '000001' : '000000', newPassword: 'AndroidQA!ResetSignupPassword2026'});
+      check('Email password reset rejects an incorrect one-time code', () => equal(invalidReset.status, 400, 'Invalid OTP'));
+      await api('auth/recover', 'POST', {email: signupEmail, emailOtp: resetOtp, newPassword: 'AndroidQA!ResetSignupPassword2026'});
+      const signupResetLogin = await request('auth/login', 'POST', {username: 'androidqasignup', password: 'AndroidQA!ResetSignupPassword2026'});
+      check('Verified email code resets password and allows sign-in', () => equal(signupResetLogin.status, 200, 'Password reset login'));
+      await rejected('Sign up rejects duplicate username', 'auth/signup', 'POST', {company: {name: 'Duplicate QA', contactNumbers: '077 123 4567'}, username: 'androidqasignup', displayName: 'Duplicate', accountEmail: signupEmail, password}, 409);
       stage = 'permissions';
       await logout(); await login('androidqaadmin');
       const forbidden = await request('admin/companies');
       check('Company admin cannot list software-wide companies', () => equal(forbidden.status, 403, 'Super access'));
-      const salesperson = await api('admin/users', 'POST', {companyId: companyA, username: 'androidqasales', displayName: 'Android Sales', password, role: 'salesperson', recoveryCode: recovery, recoveryCodeConfirm: recovery});
+      const salesEmail = 'android-qa-sales@example.test', salesOtp = await sendEmailCode(salesEmail, 'admin-user', {companyId: companyA});
+      const salesperson = await api('admin/users', 'POST', {companyId: companyA, username: 'androidqasales', displayName: 'Android Sales', password, email: salesEmail, emailOtp: salesOtp, role: 'salesperson'});
       await logout(); await login('androidqasales');
       await rejected('Salesperson cannot read expenses', 'expenses', 'GET', undefined, 403);
       await rejected('Salesperson cannot manage user accounts', 'admin/users', 'GET', undefined, 403);
@@ -170,8 +203,10 @@
       await logout();
       const blocked = await request('bootstrap');
       check('Logout denies subsequent protected reads', () => equal(blocked.status, 401, 'Logged out'));
-      const recovered = await request('auth/recover', 'POST', {username: 'androidqasales', recoveryCode: recovery, newPassword: 'AndroidQA!ResetPassword2026'});
-      check('Offline recovery code resets password', () => equal(recovered.status, 200, 'Recovery'));
+      const recovered = await request('auth/recover-code', 'POST', {username: 'androidqasales', recoveryCode: recovery, newPassword: 'AndroidQA!ResetPassword2026'});
+      check('Recovery-code reset endpoint is removed', () => equal(recovered.status, 410, 'Recovery endpoint'));
+      const salesResetOtp = await sendEmailCode(salesEmail, 'password-reset');
+      await api('auth/recover', 'POST', {email: salesEmail, emailOtp: salesResetOtp, newPassword: 'AndroidQA!ResetPassword2026'});
       const resetLogin = await request('auth/login', 'POST', {username: 'androidqasales', password: 'AndroidQA!ResetPassword2026'});
       check('Reset password can authenticate', () => equal(resetLogin.status, 200, 'Reset login'));
       await logout(); await login('androidqaadmin');

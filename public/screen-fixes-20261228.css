@@ -1,0 +1,52 @@
+/* Display fixes, 28 December 2026. Load last. Colours that were never set for dark mode. */
+:root[data-theme="dark"]{--surface-muted:#202b27;--border:#35433c;--dk-soft:#24352e;--dk-green:#7fd8b2;--dk-text:#e8efeb;--dk-muted:#b3c1bc}
+
+/* Writing boxes: the bar above the text was white with pale letters. */
+:root[data-theme="dark"] .rich-toolbar{background:#202b27;border-color:#35433c;color:var(--dk-text)}
+:root[data-theme="dark"] .rich-tool,:root[data-theme="dark"] .rich-color-control>span{color:var(--dk-text)}
+:root[data-theme="dark"] .rich-editor-surface{background:#111916;border-color:#35433c;color:var(--dk-text)}
+
+/* Small coloured labels and icons. */
+:root[data-theme="dark"] :is(.about-badge,.backup-badge,.mini-avatar,.profile-avatar,.metric-icon,.summary-icon,.status-paid,.status-accepted,.status-active){background:#1d3a2e;color:#8fe0bb}
+:root[data-theme="dark"] :is(.metric-icon.blue,.summary-icon.blue){background:#222e4d;color:#a9bcff}
+:root[data-theme="dark"] :is(.metric-icon.gold,.summary-icon.orange,.workspace-avatar,.status-draft,.status-open,.status-partial){background:#3a2d16;color:#f2c27c}
+:root[data-theme="dark"] :is(.metric-icon.red,.summary-icon.red,.company-logo-fallback,.remove-line,.status-overdue){background:#40211e;color:#ffb0a8}
+
+/* Panels and switches. */
+:root[data-theme="dark"] :is(.version-item,.period-switch,.uploaded-logo-preview){background:#202b27;border-color:#35433c;color:var(--dk-text)}
+:root[data-theme="dark"] .version-item>span{color:var(--dk-muted)}
+:root[data-theme="dark"] .version-item>strong{color:var(--dk-text)}
+:root[data-theme="dark"] .period-button{color:var(--dk-muted)}
+:root[data-theme="dark"] .period-button.active{background:#31443c;color:#fff}
+
+/* Text that was too dark to read. */
+:root[data-theme="dark"] .about-publisher dd,:root[data-theme="dark"] .summary-emphasis{color:var(--dk-text)}
+:root[data-theme="dark"] :is(#accountEmailForm,#accountProfileForm,#accountPasswordForm,.settings-panel form) label{color:var(--dk-muted)}
+:root[data-theme="dark"] .password-visibility{color:var(--dk-text)}
+:root[data-theme="dark"] :is(.about-publisher dd a,.add-line-button,.tab-button.active,.profit-positive,.profile-security-badge,.nav-item.active .nav-count){color:var(--dk-green)}
+:root[data-theme="dark"] .nav-count{color:var(--dk-muted)}
+:root[data-theme="dark"] :is(dd,strong.profit-positive,td.profit-positive,.metric-foot .up,dd a){color:var(--dk-green)!important}
+:root[data-theme="dark"] dd{color:var(--dk-text)!important}
+:root[data-theme="dark"] .danger-action{color:#ff9d92!important}
+:root[data-theme="dark"] .quote-step-button.is-active{background:#157a5f;border-color:#157a5f}
+:root[data-theme="dark"] .quote-step-button.is-active span{color:#fff}
+:root[data-theme="dark"] .quote-step-button.is-active .quote-step-number{background:rgba(0,0,0,.28)}
+
+/* Phones: no text smaller than 12px, and boxes and links big enough for a finger. */
+@media screen and (max-width:850px){
+  html :is(.eyebrow,.date-label,.about-badge,.about-version,.company-receiver-key,.quote-preview-kicker,.rich-toolbar-caption,.password-visibility,.uploaded-logo-preview,.backup-badge,.status-pill,.nav-label,.required-note,.field-hint,.workspace-table-count,.chart-legend,.panel-head-meta,.panel-subtitle,.summary-emphasis,.table-secondary){font-size:12px!important}
+  html :is(.app-version-chip>*,.backup-history-row>span,.bar-list-copy>small,.company-autofill-copy>small,.company-autofill-copy>strong,.metric-foot span,.quote-step-button>span,.report-date-range>*,.rws-refresh>span,.table-meta>span,.total-breakdown>span,.version-item>span,.about-publisher :is(dt,dd,dd a,p),.about-card :is(dt,dd,dd a,p)){font-size:12px!important}
+  html #pageContent :is(th,.settings-panel .form-grid>label,.settings-panel .form-grid>.form-field){font-size:12px!important}
+  html :is(.bar-label,.chart-ylabels>span){font-size:10.5px!important}
+  html .settings-panel :is(input:not([type=checkbox],[type=radio],[type=file],[type=color]),select){min-height:44px;font-size:16px;padding:8px 10px;border-radius:8px}
+  html .settings-panel select{max-width:100%}
+  html [data-action="project-detail"]{min-height:40px;font-size:13px}
+}
+/* Very small phones: the top bar was 18px wider than the screen. */
+@media screen and (max-width:374px){
+  html .topbar{padding-left:4px!important;padding-right:4px!important}
+  html .topbar :is(.icon-button,.theme-toggle,.sv-toggle,.global-search){min-width:0!important;width:36px!important;padding-left:0!important;padding-right:0!important}
+  html .topbar .sv-toggle{justify-content:center!important;gap:0!important;flex:none}
+  html .topbar .notification-button{width:26px!important}
+  html .topbar .i18n-toggle button{padding-left:8px;padding-right:8px}
+}

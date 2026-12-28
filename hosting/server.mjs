@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import * as nodeHttp from 'node:http';
 import nodemailer from 'nodemailer';
 import { createHttpGuard } from './http-security.mjs';
+import { createAiConnector } from './ai-connector/index.mjs';
+import { runMutation } from './ai-connector/dispatch.mjs';
 
 // The tested Android bundle contains the complete API, SQLite tenancy model,
 // authentication, backup/restore and business rules. This wrapper starts the
@@ -103,12 +105,34 @@ globalThis.INVOICEY_VALIDATE_BACKUP_PATH = virtualPath => {
     if (fs.existsSync(current) && fs.lstatSync(current).isSymbolicLink()) throw Object.assign(new Error('Symbolic links cannot be used for hosted company backup folders.'), {status:400});
   }
 };
+// Previews for connected AI apps (2026-12-28): the change is made inside a savepoint on every database it
+// touches and then undone. The work is synchronous, so no other request can run in between.
+let previewing = null;
+function dryRun(fn) {
+  previewing = new Set();
+  try { return fn(); }
+  finally {
+    const touched = previewing; previewing = null;
+    for (const handle of touched) connections.get(handle).exec('ROLLBACK TO ai_preview; RELEASE ai_preview');
+  }
+}
+function previewSql(sql) {
+  if (/^\s*BEGIN\b/i.test(sql)) return 'SAVEPOINT ai_inner';
+  if (/^\s*COMMIT\b/i.test(sql)) return 'RELEASE ai_inner';
+  if (/^\s*ROLLBACK\s*;?\s*$/i.test(sql)) return 'ROLLBACK TO ai_inner; RELEASE ai_inner';
+  return sql;
+}
 const decode = value => value && value.__bytes ? Buffer.from(value.__bytes, 'base64') : value;
 function nativeCall(operation, argsJson) {
   const args = JSON.parse(argsJson);
   try {
     let value;
     const db = connections.get(args.handle);
+    if (previewing) {
+      if (['fs.write', 'fs.rename', 'fs.unlink', 'fs.copy', 'fs.mkdir', 'sqlite.open', 'sqlite.close'].includes(operation)) throw new Error('Files cannot change during a preview.');
+      if (operation.startsWith('sqlite.') && !previewing.has(args.handle)) { db.exec('SAVEPOINT ai_preview'); previewing.add(args.handle); }
+      if (operation === 'sqlite.exec') args.sql = previewSql(String(args.sql));
+    }
     switch (operation) {
       case 'env': value = {dataRoot:'/data', assetRoot:'/app', appVersion:'3.1.5'}; break;
       case 'prefs.get': value = preferences.get(args.key) || ''; break;
@@ -153,16 +177,31 @@ globalThis.InvoiceyNative = {call:nativeCall};
 // Speed stage 1 (2026-12-15): compress text replies and let browsers reuse unchanged files.
 // Only how bytes travel changes; the backend's answers are the same.
 const COMPRESSIBLE = /^(?:text\/|application\/(?:json|javascript|xml|manifest\+json)|image\/svg\+xml)/i;
+// Large pictures the browser already keeps (see public/fast-load-20261228.js) are sent as a short mark.
+// Only pictures that are in this user's own answer are ever compared.
+function leaveOutKept(body, have, res) {
+  let used = false;
+  const text = body.toString('utf8').replace(/"(data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+\/=]{4000,})"/g, (whole, image) => {
+    const hash = createHash('sha256').update(image).digest('hex');
+    if (!have.has(hash)) return whole;
+    used = true; return '"invoicey-image:' + hash + '"';
+  });
+  if (!used) return body;
+  res.setHeader('x-invoicey-kept', '1');
+  return Buffer.from(text);
+}
 function speedResponse(req, res) {
   const accepts = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
   const isApi = String(req.url || '').startsWith('/api/');
   let status = null, headers = {}, headersObject = null;
+  const have = req.method === 'GET' && /^\/api\/bootstrap(?:\?|$)/.test(String(req.url || '')) ? new Set(String(req.headers['x-invoicey-have'] || '').split(',').slice(0, 40).filter(hash => /^[0-9a-f]{64}$/.test(hash))) : new Set();
   const writeHead = res.writeHead.bind(res), end = res.end.bind(res);
   res.writeHead = (code, ...rest) => { status = code; for (const item of rest) if (item && typeof item === 'object') headersObject = item; return res; };
   res.end = (chunk, ...rest) => {
     if (typeof chunk === 'function') { rest.unshift(chunk); chunk = undefined; }
-    const body = chunk === undefined || chunk === null ? Buffer.alloc(0) : Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    let body = chunk === undefined || chunk === null ? Buffer.alloc(0) : Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     if (status === null) status = res.statusCode || 200;
+    if (status === 200 && have.size) body = leaveOutKept(body, have, res);
     headers = {...(headersObject || {})};
     const lower = key => Object.keys(headers).find(name => name.toLowerCase() === key) || key;
     const type = String(headers[lower('content-type')] || res.getHeader('content-type') || '');
@@ -184,7 +223,8 @@ function speedResponse(req, res) {
     return res;
   };
 }
-const speedHttp = {...nodeHttp, createServer(handler) { return nodeHttp.createServer((req, res) => { speedResponse(req, res); return handler(req, res); }); }};
+let appHandler;
+const speedHttp = {...nodeHttp, createServer(handler) { appHandler = handler; return nodeHttp.createServer((req, res) => { speedResponse(req, res); return handler(req, res); }); }};
 globalThis.INVOICEY_NODE_HTTP = speedHttp;
 globalThis.INVOICEY_NODE_DATA_DIR = '/data';
 globalThis.INVOICEY_NODE_DB = '/data/ledgerly.sqlite';
@@ -264,6 +304,17 @@ function pageAddressGuard(req, res, url) {
   res.end(req.method === 'HEAD' ? undefined : NOT_FOUND_PAGE);
   return true;
 }
+// Claude and ChatGPT connections (2026-12-28). The backend hands over its access control through this hook.
+let accessControl;
+globalThis.INVOICEY_CREATE_PLATFORM_ADMIN = ({access}) => {
+  accessControl = access;
+  return {handle: () => null, guardCompanyEdit() {}, invalidateUsage() {}, runDocumentMutation: (_company, _method, _url, fn) => runMutation(dryRun, fn)};
+};
+const aiConnector = createAiConnector({
+  origin: new URL(process.env.INVOICEY_PUBLIC_ORIGIN || 'https://itsmesto.lk').origin,
+  getAccess: () => accessControl, getHandler: () => appHandler, guard: httpGuard,
+  usersFile: path.join(dataRoot, 'ai-connector-users.txt')
+});
 globalThis.INVOICEY_HTTP_GUARD = (req, res, url) => {
   const host = String(req.headers.host || '').toLowerCase();
   if (host === 'www.itsmesto.lk' && ['GET', 'HEAD'].includes(req.method) && !url.pathname.startsWith('/api/')) {
@@ -271,6 +322,7 @@ globalThis.INVOICEY_HTTP_GUARD = (req, res, url) => {
     res.end();
     return true;
   }
+  if (aiConnector(req, res, url)) return true;
   if (pageAddressGuard(req, res, url)) return true;
   return httpGuard(req, res, url);
 };

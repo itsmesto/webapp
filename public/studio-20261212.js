@@ -50,6 +50,7 @@
 
   /* ---------- 1. Saved terms in the invoice / quotation form ---------- */
   function formKind(modal){
+    const target=$('[name="targetDocument"]',modal);if(target)return target.value==='proforma'?'proforma':'invoice';
     if($('[name="invoiceDate"]',modal))return 'invoice';
     if($('[name="quoteDate"]',modal)){return /proforma/i.test($('#modalTitle',modal)?.textContent||'')||$('[name="documentType"][value="proforma"]',modal)?.checked?'proforma':'quotation';}
     return '';
@@ -59,7 +60,7 @@
   function enhanceTermsField(modal){
     const area=$('#f-terms',modal);
     if(!area||area.dataset.studio==='1')return;
-    const kind=formKind(modal);if(!kind)return;
+    let kind=formKind(modal);if(!kind)return;
     area.dataset.studio='1';
     const wrap=area.closest('.form-field')||area.parentElement;
     const bar=document.createElement('div');bar.className='studio-terms-bar';
@@ -72,6 +73,8 @@
     };
     render();
     area.before(bar);
+    // Converting a quotation: the choice between proforma and final invoice decides which saved terms fit.
+    $('[name="targetDocument"]',modal)?.addEventListener('change',()=>{kind=formKind(modal);render();fillDefault();});
     const apply=(mode)=>{
       const select=$('select',bar),item=studio.terms.find(x=>x.id===select.value);if(!item)return;
       const current=area.value.trim();
@@ -99,11 +102,16 @@
       }
     });
     // A brand-new document starts with the saved default terms for its type.
-    const title=$('#modalTitle',modal)?.textContent||'';
-    if(/^(create|new)\b/i.test(title)){
+    // A conversion keeps the quotation's terms, and uses the default only when the quotation has none.
+    // The title may already be in Sinhala by the time this runs.
+    const title=$('#modalTitle',modal)?.textContent||'',converting=!!$('[name="targetDocument"]',modal);let filled='';
+    function fillDefault(){
+      if(!(converting?(!area.value.trim()||area.value===filled):(/^(create|new)\b/i.test(title)||/^අලුත්|හදන්න$/.test(title.trim())&&!/edit/i.test(title))&&area.dataset.overridden!=='true'))return;
       const def=studio.terms.find(item=>item.defaultFor?.includes(kind));
-      if(def&&area.dataset.overridden!=='true'){area.value=def.body;area.dataset.overridden='true';}
+      if(!def){if(converting&&filled){area.value=filled='';area.dispatchEvent(new Event('input',{bubbles:true}));}return;}
+      area.value=filled=def.body;area.dataset.overridden='true';if(converting)area.dispatchEvent(new Event('input',{bubbles:true}));
     }
+    fillDefault();
   }
 
   /* ---------- Terms manager (Company settings) ---------- */

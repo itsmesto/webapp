@@ -28,7 +28,9 @@ body.quote-modal-open{overflow:hidden}
 .quote-form-modal .rich-editor-surface:empty:before{content:attr(data-placeholder);color:#9aa7a7}
 .quote-form-modal .line-items-wrap{scroll-margin-top:12px}
 .quote-form-modal .terms-document{min-height:112px!important;font-size:16px}
-.quote-form-modal.keyboard-open .modal-footer{display:none!important}
+/* The Create button must stay in reach: a selected box does not always mean the keyboard is open. */
+.quote-form-modal.keyboard-open .modal-footer{padding-top:6px!important;padding-bottom:6px!important}
+.quote-form-modal.keyboard-open .modal-footer .required-note{display:none}
 .quote-form-modal.keyboard-open .quote-form-guide{display:none}
 .quote-form-modal.keyboard-open .modal-head{padding-top:7px;padding-bottom:7px}
 .quote-form-modal.keyboard-open .modal-head p{display:none}

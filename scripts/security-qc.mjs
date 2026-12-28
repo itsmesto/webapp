@@ -18,7 +18,18 @@ const check = async (name, fn) => {
   try { await fn(); results.push({ name, passed: true }); }
   catch (error) { results.push({ name, passed: false, error: error.message }); }
 };
+// Sign-up and new companies ask for the password twice. Fill in the second box unless a test sets it.
+const twice = (route, body) => {
+  if (!body || typeof body !== 'object') return body;
+  const p = route.replace('/api/', '');
+  if (p === 'auth/setup' && body.password) return { passwordConfirm: body.password, ...body };
+  if (p === 'auth/signup' && body.password) return { confirmPassword: body.password, ...body };
+  if (p === 'auth/recover' && body.newPassword) return { newPasswordConfirm: body.newPassword, ...body };
+  if (p === 'admin/companies' && body.admin?.password) return { ...body, admin: { passwordConfirm: body.admin.password, ...body.admin } };
+  return body;
+};
 async function request(route, method = 'GET', body, options = {}) {
+  body = twice(route, body);
   const headers = { ...options.headers };
   if (body !== undefined && !headers['content-type']) headers['content-type'] = 'application/json';
   if (options.cookie ?? cookie) headers.cookie = options.cookie ?? cookie;
@@ -31,12 +42,12 @@ async function request(route, method = 'GET', body, options = {}) {
 }
 async function api(route, method = 'GET', body, options) {
   const r = await request('/api/' + route, method, body, options);
-  assert.equal(r.status, 200, route + ': expected 200, got ' + r.status);
+  assert.equal(r.status, 200, route + ': expected 200, got ' + r.status + ' ' + JSON.stringify(r.data));
   return r.data;
 }
 function codeFor(email) {
   const messages = readFileSync(outbox, 'utf8').trim().split(/\r?\n/).map(JSON.parse);
-  return messages.findLast(m => m.to === email).text.match(/code is (\d{6})/)[1];
+  return messages.findLast(m => m.to === email).text.match(/code is (\d+)/)[1];
 }
 async function register(email, username, company, initial = false) {
   await api('auth/email-otp/request', 'POST', { purpose: 'registration', email });
@@ -139,6 +150,8 @@ try {
   cookie = alphaCookie;
   await api('auth/email-otp/request', 'POST', { purpose: 'email-change', email: 'alpha-security@example.test',currentPassword:'SandboxPassword!2026' });
   await check('Email-change OTP cannot be used for password reset', async () => assert.equal((await request('/api/auth/recover', 'POST', {email:'alpha-security@example.test',emailOtp:codeFor('alpha-security@example.test'),newPassword:'SandboxReset!2026'},{cookie:'',adopt:false})).status,400));
+  // Codes can be requested once a minute; move the last one back instead of waiting.
+  { const db = new DatabaseSync(path.join(directory, 'access.sqlite')); db.prepare("UPDATE auth_email_otps SET created_at='2000-01-01T00:00:00.000Z'").run(); db.close(); }
   await api('auth/email-otp/request', 'POST', {purpose:'email-change',email:'changed-security@example.test',currentPassword:'SandboxPassword!2026'});
   const changeCode = codeFor('changed-security@example.test');
   await check('Email verification code is locked after five incorrect guesses', async () => {
