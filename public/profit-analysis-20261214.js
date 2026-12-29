@@ -14,7 +14,7 @@
     if(group==='day'&&daysBetween(start,end)>92)group='month';
     const rows=new Map(),row=key=>{if(!rows.has(key))rows.set(key,{period:key,sales:0,cost:0,expenses:0,purchases:0,investment:0,collected:0,invoices:0,missing:0});return rows.get(key);};
     for(const invoice of arr('invoices').filter(item=>inRange(item.invoice_date,start,end))){const t=lineTotals(invoice),r=row(bucketOf(invoice.invoice_date,group));r.sales+=t.sales;r.cost+=t.cost;r.missing+=t.missing;r.invoices++;}
-    for(const expense of arr('expenses').filter(item=>inRange(item.expense_date,start,end)))row(bucketOf(expense.expense_date,group)).expenses+=Number(expense.amount)||0;
+    for(const expense of arr('expenses').filter(item=>!isPartnerPayment(item)&&inRange(item.expense_date,start,end)))row(bucketOf(expense.expense_date,group)).expenses+=Number(expense.amount)||0;
     for(const purchase of arr('purchases').filter(item=>inRange(item.purchase_date,start,end)))row(bucketOf(purchase.purchase_date,group)).purchases+=Number(purchase.total)||0;
     for(const asset of arr('company_properties').filter(item=>inRange(item.purchase_date,start,end)))row(bucketOf(asset.purchase_date,group)).investment+=(Number(asset.quantity)||0)*(Number(asset.purchase_cost)||0);
     for(const payment of arr('payments').filter(item=>inRange(item.payment_date||item.date,start,end)))row(bucketOf(payment.payment_date||payment.date,group)).collected+=Number(payment.amount)||0;

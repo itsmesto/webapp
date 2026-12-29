@@ -166,9 +166,10 @@ export function createTools({ dispatch, getStore, getAccess, origin }) {
         return { currency, unpaid_invoices: rows.length, total_unpaid: sum(rows, 'balance'), overdue_total: sum(rows.filter(row => row.due_date && row.due_date < day), 'balance'), invoices: rows.sort((a, b) => b.balance - a.balance).slice(0, 50).map(tidy) };
       }
       const from = args.from || today().slice(0, 8) + '01', to = args.to || today(), inside = field => row => { const day = String(row[field]).slice(0, 10); return day >= from && day <= to; };
+      const partnerPay = row => data.loss_coverage?.profitRules?.enabled === true && /^partner payments?$/i.test(String(row.category || '').trim());
       const invoices = data.invoices.filter(inside('invoice_date')), seesExpenses = permissions(who).expenses?.view === true, by = new Map();
       for (const row of invoices) by.set(row.customer_id, (by.get(row.customer_id) || 0) + row.total);
-      return { currency, from, to, invoices: invoices.length, sales_total: sum(invoices, 'total'), money_received: sum(data.payments.filter(inside('payment_date')), 'amount'), expenses_total: seesExpenses ? sum(data.expenses.filter(inside('expense_date')), 'amount') : 'not allowed to see', best_customers: [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, total]) => ({ customer: nameOf(data, 'customers', id), total: money(total) })), note: 'Profit is in the Reports page of the app.' };
+      return { currency, from, to, invoices: invoices.length, sales_total: sum(invoices, 'total'), money_received: sum(data.payments.filter(inside('payment_date')), 'amount'), expenses_total: seesExpenses ? sum(data.expenses.filter(row => inside('expense_date')(row) && !partnerPay(row)), 'amount') : 'not allowed to see', ...(seesExpenses && data.loss_coverage?.profitRules?.enabled ? { partner_payments: sum(data.expenses.filter(row => inside('expense_date')(row) && partnerPay(row)), 'amount') } : {}), best_customers: [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, total]) => ({ customer: nameOf(data, 'customers', id), total: money(total) })), note: 'Profit is in the Reports page of the app.' };
     }
   };
   const link = (kind, id) => `${origin}/?open=${kind}:${encodeURIComponent(id)}`;
